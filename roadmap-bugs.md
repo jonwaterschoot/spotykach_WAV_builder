@@ -33,6 +33,7 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
     - Sample Mangler: Record in the source pool; the source pool cut is switched on; the slice pool cut is a slice with its source switched off; Save to User Library; in Studio's Mangler there is no library target
     - on each screen, Escape closes only the Record window
   - [ ] Step 4 on phones: the checks in the plan's "Phones" section, on an iPhone and an Android phone.
+- [ ] The empty slot's choice without Synth: done on `chore/slot-choice-no-synth`, not click-tested. Click-test: an empty slot shows Sample Mangler and Record in the bottom row; Sample Mangler opens where the Mangler was left, and a synth take there still offers into the slot.
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
 - [ ] Code health: one item per session, from the list below.

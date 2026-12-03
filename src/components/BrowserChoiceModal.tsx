@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X, FolderOpen, HardDrive, Dices, AudioWaveform, Mic } from 'lucide-react';
+import { X, FolderOpen, HardDrive, Dices, Mic } from 'lucide-react';
 
 interface BrowserChoiceModalProps {
     isOpen: boolean;
@@ -7,13 +7,11 @@ interface BrowserChoiceModalProps {
     onChoice: (choice: 'os' | 'sample-browser', remember: boolean) => void;
     /** The smaller third way: make a sound for the slot in the Sample Mangler. Never remembered. */
     onMangler?: () => void;
-    /** Next to it: make a drum or FM hit for the slot in the mangler's synth. Never remembered. */
-    onSynth?: () => void;
     /** And record one from a microphone or an interface. Never remembered. */
     onRecord?: () => void;
 }
 
-const BrowserChoiceModal = ({ isOpen, onClose, onChoice, onMangler, onSynth, onRecord }: BrowserChoiceModalProps) => {
+const BrowserChoiceModal = ({ isOpen, onClose, onChoice, onMangler, onRecord }: BrowserChoiceModalProps) => {
     const [remember, setRemember] = useState(false);
 
     if (!isOpen) return null;
@@ -56,7 +54,7 @@ const BrowserChoiceModal = ({ isOpen, onClose, onChoice, onMangler, onSynth, onR
                         </span>
                     </button>
 
-                    {(onMangler || onSynth || onRecord) && (
+                    {(onMangler || onRecord) && (
                         <div className="flex gap-2">
                             {onMangler && (
                                 <button
@@ -68,17 +66,6 @@ const BrowserChoiceModal = ({ isOpen, onClose, onChoice, onMangler, onSynth, onR
                                     <Dices size={16} />
                                     <span className="font-bold">Sample Mangler</span>
                                     <span className="text-[10px] uppercase tracking-wide text-gray-500">from this project</span>
-                                </button>
-                            )}
-                            {onSynth && (
-                                <button
-                                    onClick={onSynth}
-                                    className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm text-gray-400 border border-gray-800
-                                        hover:border-synthux-blue/60 hover:text-synthux-blue transition-all"
-                                    title="Make a kick, snare, hat, clap, percussion or FM sound for this slot"
-                                >
-                                    <AudioWaveform size={16} />
-                                    <span className="font-bold">Synth</span>
                                 </button>
                             )}
                             {onRecord && (

@@ -93,7 +93,7 @@ onCut(target: RecordTarget['id'], cut: RecordedCut): Promise<string | void>
 
 | Surface | Where Record lives | Primary target | Other targets |
 | :--- | :--- | :--- | :--- |
-| **Studio: empty slot** (`BrowserChoiceModal.tsx`) | Bottom row beside `Sample Mangler` and `Synth` (never remembered by "Remember this choice") | Assign to this slot | Assign to next empty slot; Send to Project Pool; Save to User Library |
+| **Studio: empty slot** (`BrowserChoiceModal.tsx`) | Bottom row beside `Sample Mangler` (never remembered by "Remember this choice") | Assign to this slot | Assign to next empty slot; Send to Project Pool; Save to User Library |
 | **Studio: Project Pool** (`FileBrowser.tsx`) | Compact `Record` button in the pool header | Add to Project Pool (`isParked: true`) | Assign to next empty slot; Save to User Library |
 | **Studio: Waveform Editor** (`WaveformEditor.tsx`) | `Replace with recording` button in the editor header, not in `EditorToolPicker` | Replace this slot's file (new `FileRecord`, new `id`) | Send to Project Pool; Save to User Library |
 | **Studio: Sample Browser & Library Manager** (`SampleBrowser.tsx`, `LibraryManager.tsx`) | `Record` button in the `My Library` view and the `LibraryManager` Upload tab | Save to User Library (tags + name) | Add to Project Pool (when opened from Studio) |

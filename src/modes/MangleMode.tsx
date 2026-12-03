@@ -335,8 +335,6 @@ interface MangleModeProps {
   onEnterStudio?: () => void;
   onEnterBrowse?: () => void;
   studio?: StudioLink;
-  /** Open on this station (Studio's empty slot: Synth), whatever was open last. */
-  initialStation?: Station;
 }
 
 /** A save waiting on the user: which results, and where to. */
@@ -347,7 +345,7 @@ type PendingSave = { route: 'library' | 'pool'; results: MangleResultEntry[] };
  * into one file of up to 42 s. No project and no folder: the pool and the results
  * live in IndexedDB until a result is saved. See docs/sample_mangler.
  */
-export const MangleMode: React.FC<MangleModeProps> = ({ onExitToHub, onEnterStudio, onEnterBrowse, studio, initialStation }) => {
+export const MangleMode: React.FC<MangleModeProps> = ({ onExitToHub, onEnterStudio, onEnterBrowse, studio }) => {
   const [sources, setSources] = useState<MangleSourceEntry[]>([]);
   /** The sources now, including one added in this same click (state catches up on the next render). */
   const sourcesRef = useRef(sources);
@@ -396,7 +394,6 @@ export const MangleMode: React.FC<MangleModeProps> = ({ onExitToHub, onEnterStud
   /** Below lg, one column at a time: the bottom bar picks it. */
   const [pane, setPane] = useState<Pane>('sources');
   const [station, setStation] = useState<Station>(() => {
-    if (initialStation) return initialStation;
     const stored = appStorage.getItem(STATION_KEY) as Station | null;
     return stored && STATIONS.includes(stored) ? stored : 'mangle';
   });
