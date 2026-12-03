@@ -280,7 +280,22 @@ One step branch each, click-tested before the next.
    - The workspace backup's `Library/` keeps the folders.
    - Also fixed: a rename in the Library Manager removed the old file while the record still read its audio from it, so the browser's copy of the library failed to save until the next rescan.
 8. **Optional extras**
-   - [ ] Threshold auto-start (wait for audio above `-40 dB`), short count-in.
+   - [x] Threshold auto-start (wait for audio above `-40 dB`).
+   - [ ] Short count-in. Not asked for.
+
+   **Start at sound done on `feature/record-threshold-start`** (`ac775a1`), stacked on step 7. Not click-tested. Checked in headless Chrome, with the microphone swapped for a stream the test fed:
+   - R waited through silence, and R again went back to Ready with no message
+   - a tone at -46 dB didn't start the take, one at -26 dB did
+   - the first sound sat about 0.3 s into the take
+   - closing the window while waiting asked nothing
+   - an input that ended while waiting went back to Ready with the input message
+   - the box was remembered
+
+   How it works:
+   - The worklet posts its blocks of about 25 ms as always. While waiting, the recorder keeps the last 0.25 s of them in RAM and checks each block's peak: the recorded side in a mono mode, the louder side otherwise. The first block at -40 dB or above starts the take, with the kept blocks in front. So the sound starts 0.25 to 0.275 s into the take.
+   - -40 dB is fixed, shown as a line on the meter. An input whose noise sits above it starts at once.
+   - The timer, the take limit and the default name start at the sound. The screen stays awake while waiting, as while recording.
+   - A muted input keeps waiting. An input that ends goes back to Ready. On a phone, hiding the tab stops the waiting, as it stops a take.
 
 ## Decisions (Dec 3, 2026)
 

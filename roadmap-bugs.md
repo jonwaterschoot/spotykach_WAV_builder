@@ -36,6 +36,10 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
     - Rename a file that sits in a subfolder: it is renamed in place.
     - Library sync with a backup folder: the paths show, and a push keeps the backup files it doesn't push.
     - Workspace backup: `Library/` keeps the folders.
+  - [ ] Step 8, Start at sound: done on `feature/record-threshold-start`, stacked on step 7, not click-tested. Click-test:
+    - Tick Start at sound: the meter shows a line at -40 dB. Press R: Waiting for a sound. Play something: the take starts, with the first sound about 0.25 s in.
+    - R while waiting goes back to Ready. The X closes the window without asking.
+    - Tab or screen: tick it, press R, switch to the shared tab and press play there. The take starts at the sound.
 - [x] The empty slot's choice without Synth: done on `chore/slot-choice-no-synth`. Tested Dec 3: the choice looks right with Sample Mangler and Record.
 - [ ] The empty slot always asks: done on `chore/slot-choice-always-ask`, merged with the recording stack on Dec 3 before a click-test, as asked. Click-test: an empty slot shows the choice every time, also for someone who had ticked Remember this choice; Settings (System) and the Library Manager's settings tab no longer offer a browser choice reset.
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
@@ -63,7 +67,7 @@ Details and line references: [docs/optimization-plan.md](docs/optimization-plan.
 ## Ideas
 
 - **Editor:** stereo tools. Auto-save in place of Save, which needs undo and history first. Where a file came from (its pack, an import, a card) in an info block, in the header or above History.
-- **Audio recording:** step 8 (threshold start), and the phone checks when a phone is at hand. → [recording-plan.md](docs/recording-plan.md)
+- **Audio recording:** a count-in before a take, and the phone checks when a phone is at hand. → [recording-plan.md](docs/recording-plan.md)
 - **SD card:** import only new files. More than one project per card: ask Vlad first, and `'SK'` is hardcoded in 8 files. Project title in `config.txt`: waiting on whether the firmware accepts unknown keys. Prepare (erase) a card.
 - **Backup and projects:** a restore path, a backup reminder, cleanup as presets, remove the library → SD sync button, rename the old mirror states, recent projects and a File menu.
 - **Library:** an intro on the Upload tab.
