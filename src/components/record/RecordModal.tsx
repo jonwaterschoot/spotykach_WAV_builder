@@ -11,7 +11,7 @@ import {
 } from '../../lib/audio/audioRecorder';
 import { TakePlayer } from '../../lib/audio/takePlayer';
 import { barSeconds, LOOP_BPM_MAX, LOOP_BPM_MIN, tidyBpm } from '../../lib/audio/loopTempo';
-import type { HitClass } from '../../mangler/hits';
+import type { Hit } from '../../mangler/hits';
 import { findHitsInMono } from '../../mangler/hitsClient';
 import { useEscapeKey } from '../../shell/escapeStack';
 import { loadPhoneMode } from '../../mangler/ui/phoneMode';
@@ -19,10 +19,14 @@ import { formatSeconds } from '../../mangler/ui/format';
 import { HARDWARE_MAX_SECONDS } from '../../submission/validate';
 import { claimFileName, sanitizeFileName } from '../../utils/fileName';
 import { ConfirmModal } from '../ConfirmModal';
+import { ScrubNumber } from '../ScrubNumber';
 import { SmartTagInput } from '../SmartTagInput';
 import { InputMeter, type Levels } from './InputMeter';
 import { TakeWaveform } from './TakeWaveform';
 import { minFrames, snapToBars, zoomView, type FrameRange } from './frameRange';
+import {
+    equalParts, MAX_PARTS, PART_COUNTS, PART_HIT_OPTIONS, partsAtSound, type PartMode, type TakePart,
+} from './parts';
 
 /**
  * One window for recording, from every place that can record. It knows nothing
@@ -80,6 +84,8 @@ const defaultName = (at: Date) => {
 
 const parseTags = (raw: string) => raw.split(',').map(t => t.trim()).filter(Boolean);
 
+const sameRange = (a: FrameRange | null, b: FrameRange) => a !== null && a.start === b.start && a.end === b.end;
+
 /** A tempo the editor's loop tools accept, or null. */
 const parseBpm = (text: string) => {
     const bpm = parseFloat(text.replace(',', '.'));
@@ -89,15 +95,6 @@ const parseBpm = (text: string) => {
 const formatBars = (bars: number) => {
     const whole = Math.round(bars);
     return Math.abs(bars - whole) < 0.005 ? `${whole} bar${whole === 1 ? '' : 's'}` : `${bars.toFixed(2)} bars`;
-};
-
-/** A hit found by Split into hits, in take frames. */
-interface TakeHit { start: number; end: number; cls: HitClass; on: boolean }
-
-const HIT_CLASS_COLOR: Record<HitClass, string> = {
-    low: 'text-synthux-orange',
-    mid: 'text-synthux-yellow',
-    high: 'text-synthux-blue',
 };
 
 /** Text entry, where R and Space are typed. On a focused checkbox, as on a button, the window's keys still work. */
@@ -149,16 +146,19 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
     const [tagInput, setTagInput] = useState('');
     const [saved, setSaved] = useState<{ name: string; target: string }[]>([]);
     const [busyTarget, setBusyTarget] = useState<string | null>(null);
-    /** Hits saved so far by the busy target. */
+    /** Parts saved so far by the busy target. */
     const [progress, setProgress] = useState<{ done: number; of: number } | null>(null);
-    /** Split into hits: the hits found in the range that was split, each ticked or not. */
-    const [hits, setHits] = useState<TakeHit[] | null>(null);
-    const [splitting, setSplitting] = useState(false);
-    const [sensitivity, setSensitivity] = useState(0.5);
-    const splitRange = useRef<FrameRange | null>(null);
-    /** Counts splits, so a slower earlier one can't overwrite a later one. */
-    const splitRun = useRef(0);
-    const resplitTimer = useRef(0);
+    /** Split into parts: the range that was split, while the parts are shown. */
+    const [partRange, setPartRange] = useState<FrameRange | null>(null);
+    const [partMode, setPartMode] = useState<PartMode>('sound');
+    const [partCount, setPartCount] = useState(4);
+    /** Where sounds start in `partRange`, from its start. Found once per range. */
+    const [sounds, setSounds] = useState<Hit[] | null>(null);
+    const [finding, setFinding] = useState(false);
+    /** Starts of the parts not ticked. */
+    const [unticked, setUnticked] = useState<ReadonlySet<number>>(new Set());
+    /** Counts searches, so a slower earlier one can't overwrite a later one. */
+    const findRun = useRef(0);
     /** Snap to bars: the tempo as typed. One in range snaps the handles. */
     const [bpmText, setBpmText] = useState('');
     const [confirm, setConfirm] = useState<null | 'close' | 'new-take'>(null);
@@ -221,17 +221,17 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
         setPhase('recording');
     };
 
-    const clearHits = () => {
-        splitRun.current++;
-        window.clearTimeout(resplitTimer.current);
-        splitRange.current = null;
-        setHits(null);
-        setSplitting(false);
+    const closeParts = () => {
+        findRun.current++;
+        setPartRange(null);
+        setSounds(null);
+        setFinding(false);
+        setUnticked(new Set());
     };
 
     /** Shows the Cut view for `t`, or Ready again when nothing was recorded. */
     const finishTake = (t: Take | null, note?: string) => {
-        clearHits();
+        closeParts();
         recorder().closeInput();
         setInput(null);
         if (!t || t.length === 0) {
@@ -290,36 +290,51 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
 
     // --- Faster cutting
 
-    /** Finds the hits in `range`, one mono copy of it at a time, in the hit worker. */
-    const split = async (range: FrameRange, sens: number) => {
+    /** Finds where sounds start in `range`, from a mono copy of it, in the hit worker. */
+    const findSounds = async (range: FrameRange) => {
         if (!take) return;
-        const run = ++splitRun.current;
-        setSplitting(true);
+        const run = ++findRun.current;
+        setFinding(true);
         setError(null);
         try {
-            const found = await findHitsInMono(take.mono(range.start, range.end), take.sampleRate, { sensitivity: sens });
-            if (run !== splitRun.current) return;
-            splitRange.current = range;
-            setHits(found.map(h => ({ start: range.start + h.start, end: range.start + h.end, cls: h.cls, on: true })));
+            const found = await findHitsInMono(take.mono(range.start, range.end), take.sampleRate, PART_HIT_OPTIONS);
+            if (run === findRun.current) setSounds(found);
         } catch (e) {
-            if (run === splitRun.current) setError(`Split into hits failed: ${e instanceof Error ? e.message : String(e)}`);
+            if (run === findRun.current) setError(`Finding the parts failed: ${e instanceof Error ? e.message : String(e)}`);
         } finally {
-            if (run === splitRun.current) setSplitting(false);
+            if (run === findRun.current) setFinding(false);
         }
     };
 
-    /** Splits the same range again once the slider rests. */
-    const changeSensitivity = (value: number) => {
-        setSensitivity(value);
-        const range = splitRange.current;
-        if (!range) return;
-        window.clearTimeout(resplitTimer.current);
-        resplitTimer.current = window.setTimeout(() => void split(range, value), 250);
+    /** Splits the selection as it is now. Sounds are only searched for when parts start at them. */
+    const splitSelection = (mode = partMode) => {
+        findRun.current++;
+        setPartRange(selection);
+        setSounds(null);
+        setFinding(false);
+        setUnticked(new Set());
+        if (mode === 'sound') void findSounds(selection);
     };
-    useEffect(() => () => window.clearTimeout(resplitTimer.current), []);
 
-    const tickHits = (on: (hit: TakeHit, index: number) => boolean) =>
-        setHits(hs => hs && hs.map((h, i) => ({ ...h, on: on(h, i) })));
+    const changePartMode = (mode: PartMode) => {
+        setPartMode(mode);
+        setUnticked(new Set());
+        if (mode === 'sound' && partRange && !sounds && !finding) void findSounds(partRange);
+    };
+
+    const changePartCount = (count: number) => {
+        setPartCount(count);
+        setUnticked(new Set());
+    };
+
+    const parts = useMemo((): TakePart[] | null => {
+        if (!take || !partRange) return null;
+        if (partMode === 'equal') return equalParts(partRange, partCount, minFrames(take));
+        return sounds && partsAtSound(sounds, partRange, partCount, take.sampleRate);
+    }, [take, partRange, partMode, partCount, sounds]);
+
+    const tickParts = (on: (part: TakePart) => boolean) =>
+        setUnticked(new Set((parts ?? []).filter(p => !on(p)).map(p => p.start)));
 
     const bpm = parseBpm(bpmText);
     const barFrames = take && bpm ? barSeconds(bpm) * take.sampleRate : undefined;
@@ -353,7 +368,7 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
 
     const backToReady = () => {
         stopPlayback();
-        clearHits();
+        closeParts();
         setTake(null);
         setSaved([]);
         setNotice(null);
@@ -460,17 +475,18 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
         [cleanBase, taken, saved], // eslint-disable-line react-hooks/exhaustive-deps
     );
 
-    /** With hits listed, the targets save the ticked ones; otherwise the selection. */
-    const ticked = hits?.filter(h => h.on) ?? null;
+    /** With the parts shown, the targets save the ticked ones; otherwise the selection. */
+    const ticked = partRange ? (parts ?? []).filter(p => !unticked.has(p.start)) : null;
 
-    /** Why a target can't take what is picked now: the host's reason, or the hits'. */
+    /** Why a target can't take what is picked now: the host's reason, or the parts'. */
     const blockedBy = (target: RecordTarget) => target.disabledReason
-        ?? (ticked?.length === 0 ? 'Tick a hit first' : undefined)
-        ?? (ticked && ticked.length > 1 && !target.keepsOpen ? 'Takes one cut: tick a single hit' : undefined);
+        ?? (finding ? 'Finding the parts' : undefined)
+        ?? (ticked?.length === 0 ? 'Tick a part first' : undefined)
+        ?? (ticked && ticked.length > 1 && !target.keepsOpen ? 'Takes one cut: tick a single part' : undefined);
 
     const saveCut = async (target: RecordTarget) => {
         if (!take || busyTarget || blockedBy(target)) return;
-        const ranges: FrameRange[] = ticked ?? [selection];
+        const ranges: TakePart[] = ticked ?? [{ ...selection, atSound: false }];
         const cutTags = Array.from(new Set([...tags, ...parseTags(tagInput)]));
         setBusyTarget(target.id);
         setProgress(ticked ? { done: 0, of: ranges.length } : null);
@@ -479,8 +495,8 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
         try {
             for (const range of ranges) {
                 const name = claimFileName(cleanBase, new Set([...taken, ...savedNames.current]));
-                // A hit starts on a zero crossing: de-click fades only its end.
-                const buffer = await extractCut(take, range.start, range.end, declick, !ticked);
+                // A part at a sound starts on a zero crossing: de-click fades only its end.
+                const buffer = await extractCut(take, range.start, range.end, declick, !range.atSound);
                 const where = await onCut(target.id, { buffer, name, tags: cutTags });
                 savedNames.current.add(name.toLowerCase());
                 setSaved(s => [...s, { name, target: where || target.label }]);
@@ -489,10 +505,9 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
             }
             if (!target.keepsOpen) close();
         } catch (e) {
-            // The hits already saved are unticked, so trying again carries on from here.
-            const savedHits = new Set(ranges.slice(0, done));
-            if (ticked && done) setHits(hs => hs && hs.map(h => (savedHits.has(h) ? { ...h, on: false } : h)));
-            const after = ticked && done ? ` after ${done} of ${ranges.length} hits` : '';
+            // The parts already saved are unticked, so trying again carries on from here.
+            if (ticked && done) setUnticked(u => new Set([...u, ...ranges.slice(0, done).map(p => p.start)]));
+            const after = ticked && done ? ` after ${done} of ${ranges.length} parts` : '';
             setError(`${target.label} failed${after}: ${e instanceof Error ? e.message : String(e)}. The take is still here, try again.`);
         } finally {
             setBusyTarget(null);
@@ -649,7 +664,7 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
                     playhead={() => player().position()}
                     markSeconds={slotTarget ? HARDWARE_MAX_SECONDS : undefined}
                     barFrames={barFrames}
-                    marks={hits ?? undefined}
+                    marks={parts?.map(p => ({ start: p.start, end: p.end, on: !unticked.has(p.start) }))}
                 />
                 {view.end - view.start < take.length && (
                     <input
@@ -699,13 +714,13 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
 
             <div className="flex flex-wrap items-center gap-3">
                 <button
-                    onClick={() => void split(selection, sensitivity)}
-                    disabled={splitting}
+                    onClick={() => splitSelection()}
+                    disabled={finding || (sameRange(partRange, selection) && parts !== null)}
                     className={quiet}
-                    title="Find the hits in the selection: each becomes a cut of its own"
+                    title={partRange ? 'The parts below are from an earlier selection' : 'Cut the selection into parts, each saved as a file of its own'}
                 >
-                    {splitting ? <Loader2 size={14} className="animate-spin" /> : <Scissors size={14} />}
-                    {hits ? 'Split the selection again' : 'Split into hits'}
+                    {finding ? <Loader2 size={14} className="animate-spin" /> : <Scissors size={14} />}
+                    {partRange ? 'Split the selection again' : 'Split into parts'}
                 </button>
                 <label className="ml-auto flex items-center gap-2 text-sm text-gray-300" title="With a tempo, a dragged handle lands whole bars of 4/4 from the other one">
                     Snap to bars at
@@ -722,59 +737,98 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
                 </label>
             </div>
 
-            {hits && (
-                <div className="space-y-2 rounded-xl border border-gray-800 bg-black/30 p-3">
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-gray-300">
-                        <span><span className="font-bold text-white">{ticked?.length ?? 0}</span> of {hits.length} hits ticked</span>
-                        <label className="flex items-center gap-2 text-xs text-gray-400">
-                            Sensitivity
-                            <input
-                                type="range"
-                                min={0}
-                                max={1}
-                                step={0.05}
-                                value={sensitivity}
-                                onChange={e => changeSensitivity(Number(e.target.value))}
-                                className="w-28 accent-synthux-blue"
-                            />
-                        </label>
-                        <div className="ml-auto flex items-center gap-3 text-xs">
-                            <button onClick={() => tickHits(() => true)} className="text-gray-400 hover:text-white">All</button>
-                            <button onClick={() => tickHits(() => false)} className="text-gray-400 hover:text-white">None</button>
-                            <button onClick={clearHits} className="text-gray-400 hover:text-white">Back to one cut</button>
-                        </div>
-                    </div>
-                    {hits.length === 0 ? (
-                        <p className="text-xs text-gray-500">No hits in the selection. Raise the sensitivity, or select a louder part.</p>
-                    ) : (
-                        <ul className="grid max-h-44 gap-1 overflow-y-auto sm:grid-cols-2">
-                            {hits.map((h, i) => (
-                                <li key={h.start} className="flex items-center gap-2 rounded-md bg-black/30 px-2 py-1 text-xs text-gray-300">
-                                    <input
-                                        type="checkbox"
-                                        checked={h.on}
-                                        onChange={e => tickHits((hit, j) => (j === i ? e.target.checked : hit.on))}
-                                        aria-label={`Hit ${i + 1}`}
-                                        className="accent-synthux-blue"
-                                    />
+            {partRange && (
+                <div className="space-y-3 rounded-xl border border-gray-800 bg-black/30 p-3">
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-gray-300">
+                        <div className="flex items-center gap-2">
+                            Split
+                            <div className="flex overflow-hidden rounded-lg border border-gray-700" role="group" aria-label="Split">
+                                {([['sound', 'At sounds'], ['equal', 'Equal']] as const).map(([mode, label]) => (
                                     <button
-                                        onClick={() => play(h.start, h.end, false)}
-                                        aria-label={`Play hit ${i + 1}`}
-                                        className="rounded p-1 text-gray-400 hover:bg-gray-800 hover:text-white"
+                                        key={mode}
+                                        onClick={() => changePartMode(mode)}
+                                        aria-pressed={partMode === mode}
+                                        className={`px-2.5 py-1 text-xs font-bold ${partMode === mode ? 'bg-synthux-blue text-white' : 'text-gray-400 hover:text-white'}`}
                                     >
-                                        <Play size={11} className="fill-current" />
+                                        {label}
                                     </button>
-                                    <span className="w-6 font-mono text-gray-500">{i + 1}</span>
-                                    <span className="font-mono">{formatSeconds(h.start / take.sampleRate)}</span>
-                                    <span className="font-mono text-gray-500">{((h.end - h.start) / take.sampleRate).toFixed(2)} s</span>
-                                    <span className={`ml-auto text-[10px] font-bold uppercase ${HIT_CLASS_COLOR[h.cls]}`}>{h.cls}</span>
-                                </li>
+                                ))}
+                            </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                            {partMode === 'sound' ? 'Up to' : 'Into'}
+                            {PART_COUNTS.map(n => (
+                                <button
+                                    key={n}
+                                    onClick={() => changePartCount(n)}
+                                    aria-pressed={partCount === n}
+                                    className={`rounded px-2 py-1 text-xs font-bold ${partCount === n ? 'bg-synthux-blue text-white' : 'bg-gray-800 text-gray-400 hover:text-white'}`}
+                                >
+                                    {n}
+                                </button>
                             ))}
-                        </ul>
+                            <ScrubNumber value={partCount} min={2} max={MAX_PARTS} onChange={changePartCount} ariaLabel="Parts" width="w-14" />
+                            parts
+                        </div>
+                        <button onClick={closeParts} className="ml-auto text-xs text-gray-400 hover:text-white">Back to one cut</button>
+                    </div>
+
+                    <p className="text-xs text-gray-500">
+                        {partMode === 'sound'
+                            ? 'Each part starts where a sound starts, after the longest pauses first. The first starts at the first sound.'
+                            : parts && parts.length > 0 && `${parts.length} parts of ${barFrames && bpm
+                                ? formatBars((partRange.end - partRange.start) / parts.length / barFrames)
+                                : formatSeconds((partRange.end - partRange.start) / parts.length / take.sampleRate)}.`}
+                    </p>
+
+                    {finding ? (
+                        <p className="flex items-center gap-2 text-xs text-gray-400"><Loader2 size={12} className="animate-spin" /> Finding where sounds start…</p>
+                    ) : !parts ? (
+                        <p className="text-xs text-gray-500">No parts yet. Split the selection again, or split it into equal parts.</p>
+                    ) : parts.length === 0 ? (
+                        <p className="text-xs text-gray-500">No sound starts in the selection. Split it into equal parts, or select a louder stretch.</p>
+                    ) : (
+                        <>
+                            <div className="flex flex-wrap items-center gap-3 text-sm text-gray-300">
+                                <span>
+                                    <span className="font-bold text-white">{ticked?.length ?? 0}</span> of {parts.length} parts ticked
+                                    {partMode === 'sound' && parts.length < partCount && (
+                                        <span className="text-xs text-gray-500"> (only {parts.length === 1 ? 'one sound starts' : `${parts.length} sounds start`} in the selection)</span>
+                                    )}
+                                </span>
+                                <div className="ml-auto flex items-center gap-3 text-xs">
+                                    <button onClick={() => tickParts(() => true)} className="text-gray-400 hover:text-white">All</button>
+                                    <button onClick={() => tickParts(() => false)} className="text-gray-400 hover:text-white">None</button>
+                                </div>
+                            </div>
+                            <ul className="grid max-h-44 gap-1 overflow-y-auto sm:grid-cols-2">
+                                {parts.map((p, i) => (
+                                    <li key={p.start} className="flex items-center gap-2 rounded-md bg-black/30 px-2 py-1 text-xs text-gray-300">
+                                        <input
+                                            type="checkbox"
+                                            checked={!unticked.has(p.start)}
+                                            onChange={e => tickParts(q => (q === p ? e.target.checked : !unticked.has(q.start)))}
+                                            aria-label={`Part ${i + 1}`}
+                                            className="accent-synthux-blue"
+                                        />
+                                        <button
+                                            onClick={() => play(p.start, p.end, false)}
+                                            aria-label={`Play part ${i + 1}`}
+                                            className="rounded p-1 text-gray-400 hover:bg-gray-800 hover:text-white"
+                                        >
+                                            <Play size={11} className="fill-current" />
+                                        </button>
+                                        <span className="w-6 font-mono text-gray-500">{i + 1}</span>
+                                        <span className="font-mono">{formatSeconds(p.start / take.sampleRate)}</span>
+                                        <span className="ml-auto font-mono text-gray-500">{formatSeconds((p.end - p.start) / take.sampleRate)}</span>
+                                    </li>
+                                ))}
+                            </ul>
+                        </>
                     )}
                     <p className="text-xs text-gray-500">
-                        The targets below save the ticked hits, one file each.
-                        {singleTargets.length > 0 && ` ${singleTargets.join(' and ')} take${singleTargets.length === 1 ? 's' : ''} a single hit.`}
+                        The targets below save the ticked parts, one file each.
+                        {singleTargets.length > 0 && ` ${singleTargets.join(' and ')} take${singleTargets.length === 1 ? 's' : ''} a single part.`}
                     </p>
                 </div>
             )}
@@ -784,7 +838,7 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
                     <span>Name</span>
                     <input value={baseName} onChange={e => setBaseName(e.target.value)} className={field} />
                     <span className="block font-normal normal-case tracking-normal text-gray-500">
-                        Saves as {nextName}{ticked && ticked.length > 1 && ', the other hits numbered on from it'}
+                        Saves as {nextName}{ticked && ticked.length > 1 && ', the other parts numbered on from it'}
                     </span>
                 </label>
                 <div className="space-y-1">
@@ -819,7 +873,7 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
                 <input type="checkbox" checked={declick} onChange={e => setDeclick(e.target.checked)} className="accent-synthux-blue" />
                 De-click
                 <span className="text-xs text-gray-500">
-                    5 ms fade at both ends{hits && ', at the end only for a hit: it starts on a zero crossing'}. Longer fades are in the editor.
+                    5 ms fade at both ends{partRange && partMode === 'sound' && ', at the end only for a part: it starts on a zero crossing'}. Longer fades are in the editor.
                 </span>
             </label>
 
