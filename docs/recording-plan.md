@@ -192,18 +192,29 @@ One step branch each, click-tested before the next.
    - [x] `Replace with recording` in `WaveformEditor.tsx`, with the replacement banner, "Keep current file in Project Pool", and the new `FileRecord` ID.
    - [x] `Record` in `SampleBrowser.tsx` (`My Library`) and `LibraryManager.tsx` (Upload tab), with `recorded` + custom tags.
 
-   **Done on `feature/record-editor-library`** (`38e7f1b`, `43567ba`, `356810c`), stacked on step 2's branch, not click-tested. Checked in headless Chrome with its fake microphone: two replacements (Keep on, then cleared), and a cut into the library from each library entry point. Where it went past or short of the step:
-   - The button is in the editor's header, as written above. The open question on it stays open until the click-test.
+   **Done on `feature/record-editor-library`** (`38e7f1b`, `43567ba`, `356810c`), stacked on step 2's branch. Steps 1 to 3 click-tested Dec 3: they work as intended. Checked in headless Chrome with its fake microphone: two replacements (Keep on, then cleared), and a cut into the library from each library entry point. Where it went past or short of the step:
+   - The button is in the editor's header, as written above, and stays there (see Decisions).
    - `RecordModal` takes a `banner` from the host; [`ReplaceNotice.tsx`](../src/components/record/ReplaceNotice.tsx) is the editor's. With Keep cleared it says the file and its versions leave the project. It also says when the editor has unsaved edits, which are lost.
    - Playback in the editor fades out before the window opens; the browser's and the Library Manager's previews stop.
    - The editor reopens on the new file (`key` on the file's id), so no edit state carries over from the old one.
    - The browser calls `My Library` "Curated Library". Record sits in its banner, where a pack has Copy link.
    - After a click on a checkbox (Monitor, De-click, Keep), R didn't record and Space toggled the box. Fixed for every host.
 4. **Standalone modes and Mangler**
-   - [ ] `Record audio` in `EditorMode.tsx` (opens the cut in `LooseFileEditor` or adds it to the Browse pool), with replacement in `LooseFileEditor`.
-   - [ ] `Record` in `MangleMode.tsx` (`Sources` station: Add to Sources / Add to Slices; mono RAM in phone mode). No button in `SampleBrowser` `picker` mode.
-   - [ ] `Record` in `BrowseMode.tsx` (temporary pool, optional User Library save via `pendingDiskWrite`).
+   - [x] `Record audio` in `EditorMode.tsx` (opens the cut in `LooseFileEditor` or adds it to the Browse pool), with replacement in `LooseFileEditor`.
+   - [x] `Record` in `MangleMode.tsx` (`Sources` station: Add to Sources / Add to Slices; mono RAM in phone mode). No button in `SampleBrowser` `picker` mode.
+   - [x] `Record` in `BrowseMode.tsx` (temporary pool, optional User Library save via `pendingDiskWrite`).
    - [ ] Phone checks from "Phones" above, on an iPhone and an Android phone.
+
+   **Done on `feature/record-standalone`** (`4db5ae3`, `a6c9fd3`, `5f0eef3`, `a8b5768`), stacked on step 3's branch, not click-tested. Checked in headless Chrome with its fake microphone: each target on each screen, two replacements in each loose editor (Keep on, then cleared), and Escape. The phone checks need real phones. Where it went past or short of the step:
+   - Targets use each screen's words: Add to the temporary pool, Add to the source pool, Add to the slice pool.
+   - The loose editor's Replace window has one target, Replace this file. Keep is on by default: in Edit One File it puts the old file in the temporary pool, in Browse's editor it moves the old entry to the end of the pool. The cut takes the entry's place, so its slot on the grid. A file already added to the pool from Edit One File stays there.
+   - In Edit One File, a slot opened from the card keeps its slot after a replacement, so Send offers it first.
+   - [`ReplaceNotice.tsx`](../src/components/record/ReplaceNotice.tsx) takes its words from the host, so Studio and both loose editors share it.
+   - Library cuts outside Studio are made unique against the library store as it is when saved, as the Mangler's results are.
+   - Browse's Record is a mic icon, as in Studio's pool. Below 1280 px wide the pool's title wraps once Empty pool shows; the buttons stay on one line.
+   - Recordings count as the user's own files in the Mangler (`LOCAL_ORIGINS`): the Files filter shows them and their license is open.
+   - The Mangler inside Studio has no library target, like its other routes out of the project.
+   - Mono RAM needed nothing here: step 1 keeps one channel in the mono modes on every device.
 5. **Faster cutting**
    - [ ] "Split into hits" with `detectHits`.
    - [ ] "Snap to bars" with a BPM field.
@@ -219,8 +230,8 @@ One step branch each, click-tested before the next.
 - **Workspace folder:** Recordings saved to the library go into `User_Library/Recordings/` (with optional custom subfolders) and are tagged `recorded` plus any user tags. Implemented in step 7; until then they save flat with the tag.
 - **Channel mode:** Default to `Stereo (1+2)` on first use and remember the mode per `deviceId`.
 - **42 s guard:** Soft warning only. Applying a longer cut is allowed; the file enters version history and can be trimmed further in the editor's Trim/Fade tool.
+- **Editor entry point:** `Replace with recording` is its own button in the editor's header, beside the X, not an item in `EditorToolPicker`. Kept after the click-test.
 
 ## Open questions
 
 - **Phones:** In-app recording as the default with the file input kept for long takes (as written above), or file input only on phones?
-- **Editor entry point:** `Replace with recording` as its own header button (as written above), or keep it inside `EditorToolPicker`?
