@@ -28,7 +28,8 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
   - [x] Step 5, Split into parts and Snap to bars: done on `feature/record-faster-cutting`. Tested Dec 3: works as intended.
   - [x] Part markers by hand: done on `feature/record-part-markers`. Tested Dec 3: all works.
   - [x] Step 6, Tab or screen: done on `feature/record-tab-audio`. Tested Dec 3 on Windows: works as intended.
-- [ ] The empty slot's choice without Synth: done on `chore/slot-choice-no-synth` (stacked on step 4, under step 5), not click-tested. Click-test: an empty slot shows Sample Mangler and Record in the bottom row; Sample Mangler opens where the Mangler was left, and a synth take there still offers into the slot.
+- [x] The empty slot's choice without Synth: done on `chore/slot-choice-no-synth`. Tested Dec 3: the choice looks right with Sample Mangler and Record.
+- [ ] The empty slot always asks: done on `chore/slot-choice-always-ask`, merged with the recording stack on Dec 3 before a click-test, as asked. Click-test: an empty slot shows the choice every time, also for someone who had ticked Remember this choice; Settings (System) and the Library Manager's settings tab no longer offer a browser choice reset.
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
 - [ ] Code health: one item per session, from the list below.
