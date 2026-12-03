@@ -9,6 +9,14 @@
     "pinned": true
   },
   {
+    "id": "recording",
+    "title": "Record your own samples (v4.7.0)",
+    "date": "2026-12-03",
+    "file": "4.7.0-recording.md",
+    "image": "images/record-window.png",
+    "category": "Feature"
+  },
+  {
     "id": "import-export",
     "title": "Import and export, streamlined (v4.6.0)",
     "date": "2026-11-26",

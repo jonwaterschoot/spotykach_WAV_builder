@@ -1,0 +1,1 @@
+import{b as c}from"./utils-io-LWlvPGTT.js";function m(t,o){const a=t.getChannelData(0),r=t.numberOfChannels>1?t.getChannelData(1):a,s=new ArrayBuffer(t.length*8),l=new DataView(s);for(let e=0,n=0;e<t.length;e++,n+=8)l.setFloat32(n,a[e],!0),l.setFloat32(n+4,r[e],!0);return c(s,o,t.sampleRate)}export{m as e};
