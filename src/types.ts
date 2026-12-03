@@ -54,6 +54,12 @@ export interface FileRecord {
      * instead of marking it missing, and clears the flag once it is on disk.
      */
     pendingDiskWrite?: boolean;
+    /**
+     * A user library file's folder under `User_Library/`, such as `Recordings` or
+     * `Recordings/Drums`. Absent: the root. The file is found on disk by this path
+     * and its name.
+     */
+    folder?: string;
 }
 
 export interface WavMetadata {

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { X, RefreshCw, Check, AlertTriangle, Loader, Trash2, ArrowRight, ArrowLeftRight, FolderOpen, Settings } from 'lucide-react';
 import type { UserLibrary, FileRecord } from '../types';
 import { useEscapeKey } from '../shell/escapeStack';
+import { LIBRARY_DIR, folderHandle, libraryKey, libraryPath, walkLibrary } from '../utils/libraryFolder';
 // dynamic utility imports
 
 interface LibrarySyncModalProps {
@@ -18,12 +19,20 @@ interface LibrarySyncModalProps {
 type SyncStatus = 'same' | 'local_only' | 'backup_only' | 'different';
 type SyncDecision = 'keep_local' | 'use_backup' | 'delete_local' | 'delete_backup' | 'skip';
 
+interface BackupFile {
+    folder: string;
+    name: string;
+    size: number;
+    lastModified: number;
+}
+
 interface LibrarySyncEntry {
     fileId: string;
+    /** The path under `User_Library/`. */
     name: string;
     status: SyncStatus;
     localFile?: FileRecord;
-    backupFile?: { name: string; size: number; lastModified: number };
+    backupFile?: BackupFile;
     decision: SyncDecision;
 }
 
@@ -50,15 +59,12 @@ export const LibrarySyncModal: React.FC<LibrarySyncModalProps> = ({
         if (!sdHandle) return;
         setPhase('loading');
         try {
-            const backupLibDir = await sdHandle.getDirectoryHandle('User_Library', { create: true });
-            const backupFiles = new Map<string, { name: string; size: number; lastModified: number }>();
+            const backupLibDir = await sdHandle.getDirectoryHandle(LIBRARY_DIR, { create: true });
+            const backupFiles = new Map<string, BackupFile>();
 
-            // @ts-ignore
-            for await (const [name, entry] of backupLibDir.entries()) {
-                if (entry.kind === 'file') {
-                    const file = await (entry as FileSystemFileHandle).getFile();
-                    backupFiles.set(name.toLowerCase(), { name, size: file.size, lastModified: file.lastModified });
-                }
+            for await (const { folder, name, handle } of walkLibrary(backupLibDir)) {
+                const file = await handle.getFile();
+                backupFiles.set(libraryKey({ name, folder }), { folder, name, size: file.size, lastModified: file.lastModified });
             }
 
             const localFiles = Object.values(userLibrary.files);
@@ -67,9 +73,9 @@ export const LibrarySyncModal: React.FC<LibrarySyncModalProps> = ({
 
             // 1. Process local files
             for (const local of localFiles) {
-                const lowerName = local.name.toLowerCase();
-                const backup = backupFiles.get(lowerName);
-                processedBackupNames.add(lowerName);
+                const key = libraryKey(local);
+                const backup = backupFiles.get(key);
+                processedBackupNames.add(key);
 
                 let status: SyncStatus = 'local_only';
                 let decision: SyncDecision = 'keep_local';
@@ -89,7 +95,7 @@ export const LibrarySyncModal: React.FC<LibrarySyncModalProps> = ({
 
                 nextEntries.push({
                     fileId: local.id,
-                    name: local.name,
+                    name: libraryPath(local),
                     status,
                     localFile: local,
                     backupFile: backup,
@@ -98,11 +104,11 @@ export const LibrarySyncModal: React.FC<LibrarySyncModalProps> = ({
             }
 
             // 2. Process remaining backup files (Remote Only)
-            for (const [lowerName, backup] of backupFiles.entries()) {
-                if (!processedBackupNames.has(lowerName)) {
+            for (const [key, backup] of backupFiles.entries()) {
+                if (!processedBackupNames.has(key)) {
                     nextEntries.push({
-                        fileId: `backup-${lowerName}`,
-                        name: backup.name,
+                        fileId: `backup-${key}`,
+                        name: libraryPath(backup),
                         status: 'backup_only',
                         backupFile: backup,
                         decision: 'use_backup' // Default to pulling from SD
@@ -161,10 +167,11 @@ export const LibrarySyncModal: React.FC<LibrarySyncModalProps> = ({
 
             // Handle removals on SD
             if (toDeleteRemote.length > 0) {
-                const backupLibDir = await sdHandle.getDirectoryHandle('User_Library', { create: false });
+                const backupLibDir = await sdHandle.getDirectoryHandle(LIBRARY_DIR, { create: false });
                 for (const entry of toDeleteRemote) {
+                    if (!entry.backupFile) continue;
                     try {
-                        await backupLibDir.removeEntry(entry.name);
+                        await (await folderHandle(backupLibDir, entry.backupFile.folder, false)).removeEntry(entry.backupFile.name);
                     } catch (e) {
                         console.warn(`Failed to remove ${entry.name} from SD`, e);
                     }

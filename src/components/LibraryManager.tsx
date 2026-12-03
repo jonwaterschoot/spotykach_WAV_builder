@@ -10,6 +10,7 @@ import { saveKnownTags } from '../utils/tagStore';
 import { detectCueChunk } from '../utils/importUtils';
 import { useEscapeKey } from '../shell/escapeStack';
 import { sanitizeFileName } from '../utils/fileName';
+import { LIBRARY_DIR, folderHandle, libraryPath } from '../utils/libraryFolder';
 
 const COMMON_LICENSES = [
     { label: "Standard Copyright / All Rights Reserved", value: "", short: "ARR" },
@@ -572,6 +573,7 @@ export const LibraryManager = ({
             const currentVersion = file.versions.find(v => v.id === file.currentVersionId) || file.versions[0];
             return {
                 id: file.id,
+                folder: file.folder,
                 oldName: file.name,
                 newName,
                 blob: currentVersion?.blob || null,
@@ -589,18 +591,19 @@ export const LibraryManager = ({
 
         if (workHandle) {
             try {
-                const userLibraryDir = await workHandle.getDirectoryHandle('User_Library', { create: true });
+                const userLibraryDir = await workHandle.getDirectoryHandle(LIBRARY_DIR, { create: true });
                 for (const plan of renamePlan) {
                     if (plan.oldName === plan.newName || !plan.blob) continue;
                     try {
-                        const newFileHandle = await userLibraryDir.getFileHandle(plan.newName, { create: true });
+                        const dir = await folderHandle(userLibraryDir, plan.folder, true);
+                        const newFileHandle = await dir.getFileHandle(plan.newName, { create: true });
                         // @ts-ignore
                         const writable = await newFileHandle.createWritable();
                         await writable.write(plan.blob);
                         await writable.close();
 
                         try {
-                            await userLibraryDir.removeEntry(plan.oldName);
+                            await dir.removeEntry(plan.oldName);
                         } catch {
                             // Old file may not exist; ignore.
                         }
@@ -718,7 +721,7 @@ export const LibraryManager = ({
         if (workHandle) {
             setBatchLog(prev => [...prev, "Checking Local Library Folder (User_Library)..."]);
             try {
-                userLibraryDir = await workHandle.getDirectoryHandle('User_Library', { create: true });
+                userLibraryDir = await workHandle.getDirectoryHandle(LIBRARY_DIR, { create: true });
                 setBatchLog(prev => [...prev, "-> Local folder is ready."]);
             } catch (err) {
                 setBatchLog(prev => [...prev, "!! Warning: Cannot access local folder. Files will ONLY be in browser memory."]);
@@ -965,7 +968,7 @@ export const LibraryManager = ({
         setBatchLog(["Starting recovery from browser cache..."]);
 
         try {
-            const libDir = await workHandle.getDirectoryHandle('User_Library', { create: true });
+            const libDir = await workHandle.getDirectoryHandle(LIBRARY_DIR, { create: true });
             let recovered = 0;
             let failed = 0;
 
@@ -977,7 +980,7 @@ export const LibraryManager = ({
                 const latestVersion = fileRec.versions[fileRec.versions.length - 1];
                 if (latestVersion?.blob) {
                     try {
-                        const fileHandle = await libDir.getFileHandle(fileRec.name, { create: true });
+                        const fileHandle = await (await folderHandle(libDir, fileRec.folder, true)).getFileHandle(fileRec.name, { create: true });
                         // @ts-ignore
                         const writable = await fileHandle.createWritable();
                         await writable.write(latestVersion.blob);
@@ -1026,8 +1029,8 @@ export const LibraryManager = ({
         }
 
         try {
-            const libDir = await workHandle.getDirectoryHandle('User_Library', { create: true });
-            const fileHandle = await libDir.getFileHandle(fileRec.name, { create: true });
+            const libDir = await workHandle.getDirectoryHandle(LIBRARY_DIR, { create: true });
+            const fileHandle = await (await folderHandle(libDir, fileRec.folder, true)).getFileHandle(fileRec.name, { create: true });
             // @ts-ignore
             const writable = await fileHandle.createWritable();
             await writable.write(latestVersion.blob);
@@ -1349,7 +1352,7 @@ export const LibraryManager = ({
                                                         <div key={id} className="px-4 py-2.5 flex items-center justify-between gap-4 hover:bg-red-500/5 transition-colors group">
                                                             <div className="flex items-center gap-3 overflow-hidden">
                                                                 <FileAudio size={14} className="text-red-400/50 flex-shrink-0" />
-                                                                <span className="text-xs text-white font-medium truncate">{file.name}</span>
+                                                                <span className="text-xs text-white font-medium truncate">{libraryPath(file)}</span>
                                                             </div>
                                                             <div className="flex items-center gap-1.5 flex-shrink-0 opacity-60 group-hover:opacity-100 transition-opacity">
                                                                 <button
@@ -1538,7 +1541,7 @@ export const LibraryManager = ({
                                                             </button>
                                                             <div className="min-w-0 flex-1 pr-2">
                                                                 <div className="flex items-center gap-2">
-                                                                    <div className="text-sm text-white truncate font-mono">{file.name}</div>
+                                                                    <div className="text-sm text-white truncate font-mono">{file.folder && <span className="text-gray-500">{file.folder}/</span>}{file.name}</div>
                                                                     {missingLibraryFiles.includes(file.id) && (
                                                                         <span className="px-1.5 py-0.5 rounded bg-red-500/20 text-red-500 text-[9px] font-bold uppercase tracking-wider border border-red-500/30 shrink-0">Missing</span>
                                                                     )}

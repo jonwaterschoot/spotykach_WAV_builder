@@ -1,7 +1,7 @@
 /**
- * File names for the user library and the pools. Library files on disk are keyed
- * by name (`saveUserLibraryToDirectory` deletes what it doesn't expect), so two
- * files with one name overwrite each other there.
+ * File names for the user library and the pools. Library files on disk are found
+ * by their path under `User_Library/`, so two files with one name in one folder
+ * overwrite each other there. The app keeps names unique across the whole library.
  */
 
 /** Replaces the characters no file system allows. Spaces stay. */

@@ -17,6 +17,7 @@
 // again, so a half-copy is never left looking like a backup.
 
 import type { UserLibrary } from '../types';
+import { folderHandle, libraryKey, libraryPath } from './libraryFolder';
 
 /** One line in the "what this contains" list. */
 export interface BackupItem {
@@ -98,12 +99,12 @@ const copyDirectory = async (
 };
 
 /** The blob each library file would be backed up as — its current version. */
-const currentLibraryBlobs = (library: UserLibrary | null | undefined): Array<{ name: string; blob: Blob }> => {
+const currentLibraryBlobs = (library: UserLibrary | null | undefined): Array<{ name: string; folder?: string; blob: Blob }> => {
     if (!library?.files) return [];
-    const out: Array<{ name: string; blob: Blob }> = [];
+    const out: Array<{ name: string; folder?: string; blob: Blob }> = [];
     for (const record of Object.values(library.files)) {
         const version = record.versions.find(v => v.id === record.currentVersionId) ?? record.versions[record.versions.length - 1];
-        if (version?.blob) out.push({ name: record.name, blob: version.blob });
+        if (version?.blob) out.push({ name: record.name, folder: record.folder, blob: version.blob });
     }
     return out;
 };
@@ -224,7 +225,7 @@ const manifestText = (survey: WorkspaceSurvey, folderName: string): string => {
         `Total: ${survey.totalFiles} files, ${formatBytes(survey.totalBytes)}`,
         '',
         'Projects/  copy back into your workspace folder to restore them.',
-        'Library/   your sample library, as plain WAVs. Re-import through the Library Manager.',
+        'Library/   your sample library, as plain WAVs in its folders. Re-import through the Library Manager.',
         'Card_SK/   the SK folder as it was on the card, if it was included.',
         '',
         'Nothing here is compressed or transformed; every file is a plain copy.',
@@ -286,22 +287,22 @@ export const runWorkspaceBackup = async (
         if (libraryBlobs.length > 0) {
             const libraryDir = await root.getDirectoryHandle('Library', { create: true });
             const used = new Set<string>();
-            for (const { name, blob } of libraryBlobs) {
+            for (const { name, folder, blob } of libraryBlobs) {
                 // Library records are keyed by id, so two can legitimately share a name.
                 let fileName = name;
                 let counter = 2;
-                while (used.has(fileName)) {
+                while (used.has(libraryKey({ name: fileName, folder }))) {
                     const dot = name.lastIndexOf('.');
                     fileName = dot > 0
                         ? `${name.slice(0, dot)}_${counter++}${name.slice(dot)}`
                         : `${name}_${counter++}`;
                 }
-                used.add(fileName);
-                const handle = await libraryDir.getFileHandle(fileName, { create: true });
+                used.add(libraryKey({ name: fileName, folder }));
+                const handle = await (await folderHandle(libraryDir, folder, true)).getFileHandle(fileName, { create: true });
                 const writable = await handle.createWritable();
                 await writable.write(blob);
                 await writable.close();
-                note('Sample library')(fileName, blob.size);
+                note('Sample library')(libraryPath({ name: fileName, folder }), blob.size);
             }
         }
 

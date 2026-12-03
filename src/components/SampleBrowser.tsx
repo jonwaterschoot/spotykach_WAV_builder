@@ -834,7 +834,7 @@ export const SampleBrowser = ({
             samples: Object.values(userLibrary.files).map(f => ({
                 name: f.name,
                 path: f.id,
-                category: f.origin || 'Curated Library',
+                category: f.folder || f.origin || 'Curated Library',
                 tags: f.tags || [],
                 _isVirtual: true,
                 _blob: f.versions.find(v => v.id === f.currentVersionId)?.blob

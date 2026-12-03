@@ -315,16 +315,29 @@ export const syncDirectory = async (
     }
 };
 
+/**
+ * Writes the library's files into `<root>/User_Library/`, each into its folder,
+ * except `skipIds`. Returns the library's paths under `User_Library/`, skipped
+ * files included, for the next call.
+ *
+ * Only a path in `previous` (the library at the last call) that is gone from the
+ * library is deleted: a file removed or renamed in the app. A file put there by
+ * hand stays, a skipped one too, and without `previous` nothing is deleted.
+ * Paths are compared without case, as the library matches them.
+ */
 export const saveUserLibraryToDirectory = async (
     library: import('../types').UserLibrary,
     rootHandle: FileSystemDirectoryHandle,
     skipIds?: Set<string>,
-    onProgress?: (msg: string) => void
-) => {
+    onProgress?: (msg: string) => void,
+    previous?: ReadonlySet<string>,
+): Promise<Set<string>> => {
+    const { LIBRARY_DIR, folderHandle, libraryPath } = await import('./libraryFolder');
     try {
-        const userLibDir = await rootHandle.getDirectoryHandle('User_Library', { create: true });
+        const userLibDir = await rootHandle.getDirectoryHandle(LIBRARY_DIR, { create: true });
         const files = Object.values(library.files);
-        const expectedNames = new Set(files.filter(f => !skipIds?.has(f.id)).map(f => f.name));
+        const paths = new Set(files.map(libraryPath));
+        const keys = new Set([...paths].map(p => p.toLowerCase()));
 
         for (let i = 0; i < files.length; i++) {
             const file = files[i];
@@ -338,35 +351,31 @@ export const saveUserLibraryToDirectory = async (
 
             if (version?.blob) {
                 try {
-                    await safeWriteBlob(userLibDir, file.name, version.blob);
+                    await safeWriteBlob(await folderHandle(userLibDir, file.folder, true), file.name, version.blob);
                 } catch (e) {
-                    console.warn(`Failed to write library file: ${file.name}`, e);
+                    console.warn(`Failed to write library file: ${libraryPath(file)}`, e);
                 }
             }
             onProgress?.(`Saving Library: ${i + 1}/${files.length}`);
         }
 
-        // Remove files that no longer exist in library state
-        // @ts-ignore
-        for await (const [name, entry] of userLibDir.entries()) {
-            if (entry.kind !== 'file') continue;
-
-            // Skip browser temporary files to prevent NoModificationAllowedError
-            if (name.endsWith('.crswap') || name.endsWith('.tmp')) continue;
-
-            if (!expectedNames.has(name)) {
-                try {
-                    await userLibDir.removeEntry(name);
-                } catch (e) {
-                    console.warn(`Failed to remove stale library file: ${name}`, e);
-                }
+        for (const path of previous ?? []) {
+            if (keys.has(path.toLowerCase())) continue;
+            const at = path.lastIndexOf('/');
+            try {
+                const dir = await folderHandle(userLibDir, at < 0 ? undefined : path.slice(0, at), false);
+                await dir.removeEntry(path.slice(at + 1));
+            } catch {
+                // Already gone, or its folder is.
             }
         }
+        return paths;
     } catch (e) {
         console.error("Failed to save User Library to directory", e);
         throw e;
     }
 };
+
 
 
 // Clean Orphaned Assets Helper

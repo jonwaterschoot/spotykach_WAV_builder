@@ -72,6 +72,7 @@ import { collapseVersionHistoryOnSave } from './utils/versionHistory';
 import { useProjectSession } from './session/ProjectSession';
 import { useEscapeLayer } from './shell/escapeStack';
 import { appStorage } from './utils/storageNamespace';
+import { LIBRARY_DIR, folderHandle, libraryKey, libraryPath, walkLibrary } from './utils/libraryFolder';
 import { useUsbTransferEnabled } from './lib/usb/flag';
 import { preloadUsb, usbSession, useUsbSession } from './lib/usb/usbSession';
 import { CardSourceBar, type CardSource } from './components/CardSourceBar';
@@ -800,6 +801,13 @@ function App({ onExitToHub }: AppProps) {
   const [libraryManagerInitialTab, setLibraryManagerInitialTab] = useState<'upload' | 'project' | 'manage' | 'settings'>('upload');
   const [libraryManagerHighlightFileId, setLibraryManagerHighlightFileId] = useState<string | null>(null);
   const [missingLibraryFiles, setMissingLibraryFiles] = useState<string[]>([]);
+  /**
+   * Paths under `User_Library/` of the library at the last folder save.
+   * The next save deletes only those the library no longer has: a diff of two
+   * index states, so a file on disk the index hasn't picked up yet is never
+   * touched. Null until the first save, which deletes nothing.
+   */
+  const libraryOnDisk = useRef<Set<string> | null>(null);
 
   // Keep missing library files in sync if entries are removed from the index
   useEffect(() => {
@@ -1966,7 +1974,9 @@ function App({ onExitToHub }: AppProps) {
         try {
           const { saveUserLibraryToDirectory } = await import('./utils/exportUtils');
           const skipIds = new Set(missingLibraryFiles);
-          await saveUserLibraryToDirectory(userLibrary, workHandle, skipIds);
+          libraryOnDisk.current = await saveUserLibraryToDirectory(
+            userLibrary, workHandle, skipIds, undefined, libraryOnDisk.current ?? undefined,
+          );
         } catch (e) {
           console.error("Local Library Sync Failed", e);
         }
@@ -1979,40 +1989,32 @@ function App({ onExitToHub }: AppProps) {
   const handleRefreshLibrary = useCallback(async () => {
     if (!workHandle) return;
     try {
-      const libDir = await workHandle.getDirectoryHandle('User_Library', { create: true });
-      const diskFiles = new Map<string, File>();
-
-      // @ts-ignore
-      for await (const [name, entry] of libDir.entries()) {
-        if (entry.kind !== 'file') continue;
-
-        // Skip temporary browser files and hidden files
-        if (name.startsWith('.') || name.endsWith('.crswap') || name.endsWith('.tmp')) {
-          continue;
-        }
-
-        const fh = entry as FileSystemFileHandle;
-        const file = await fh.getFile();
-        diskFiles.set(file.name.toLowerCase(), file);
+      const libDir = await workHandle.getDirectoryHandle(LIBRARY_DIR, { create: true });
+      // Subfolders too, each file keyed by its path under User_Library/.
+      const diskFiles = new Map<string, { file: File; folder: string }>();
+      for await (const entry of walkLibrary(libDir)) {
+        const file = await entry.handle.getFile();
+        diskFiles.set(libraryKey({ name: entry.name, folder: entry.folder }), { file, folder: entry.folder });
       }
 
       let missingFromDisk: string[] = [];
       setUserLibrary(prev => {
         const nextFiles: Record<string, FileRecord> = {};
         const diskFileNamesProcessed = new Set<string>();
+        const notAtPath: FileRecord[] = [];
         missingFromDisk = []; // reset for this run
 
-        // Group existing records by name to identify duplicates
+        // Group existing records by path to identify duplicates
         const recordsByName: Record<string, FileRecord[]> = {};
         Object.values(prev.files).forEach(f => {
-          const lowerName = (f.name || '').toLowerCase();
+          const lowerName = libraryKey({ name: f.name || '', folder: f.folder });
           if (!recordsByName[lowerName]) recordsByName[lowerName] = [];
           recordsByName[lowerName].push(f);
         });
 
         // 1. Process existing records and reconcile with disk
         for (const [lowerName, records] of Object.entries(recordsByName)) {
-          const diskFile = diskFiles.get(lowerName);
+          const diskFile = diskFiles.get(lowerName)?.file;
 
           // Merge duplicates if they exist (keep the first ID, combine versions)
           let canonical = records[0];
@@ -2045,6 +2047,25 @@ function App({ onExitToHub }: AppProps) {
             // yet. The autosave below puts it in User_Library/.
             nextFiles[canonical.id] = canonical;
           } else {
+            notAtPath.push(canonical);
+          }
+        }
+
+        // Moved to another folder on disk: the one unclaimed file with its name.
+        // Names are unique across the library, so a second one means a copy.
+        for (const canonical of notAtPath) {
+          const name = canonical.name.toLowerCase();
+          const moved = [...diskFiles.entries()]
+            .filter(([key, disk]) => !diskFileNamesProcessed.has(key) && disk.file.name.toLowerCase() === name);
+          if (moved.length === 1) {
+            const [key, { file, folder }] = moved[0];
+            diskFileNamesProcessed.add(key);
+            nextFiles[canonical.id] = {
+              ...canonical,
+              folder: folder || undefined,
+              versions: canonical.versions.map(v => v.id === canonical.currentVersionId ? { ...v, blob: file } : v),
+            };
+          } else {
             // Not on disk: keep in index but mark as missing
             nextFiles[canonical.id] = canonical;
             missingFromDisk.push(canonical.id);
@@ -2052,13 +2073,14 @@ function App({ onExitToHub }: AppProps) {
         }
 
         // 2. Add new files from disk (those not already in index)
-        for (const [lowerName, file] of diskFiles.entries()) {
+        for (const [lowerName, { file, folder }] of diskFiles.entries()) {
           if (!diskFileNamesProcessed.has(lowerName)) {
             const fileId = crypto.randomUUID();
             const versionId = crypto.randomUUID();
             nextFiles[fileId] = {
               id: fileId,
               name: file.name,
+              ...(folder ? { folder } : {}),
               originalName: file.name,
               isParked: true,
               origin: 'User Library',
@@ -2098,7 +2120,7 @@ function App({ onExitToHub }: AppProps) {
       for (const file of files) {
         const currentVersion = file.versions.find(v => v.id === file.currentVersionId) || file.versions[0];
         if (currentVersion?.blob) {
-          zip.file(file.name, currentVersion.blob);
+          zip.file(libraryPath(file), currentVersion.blob);
           addedCount++;
         }
       }
@@ -2146,8 +2168,8 @@ function App({ onExitToHub }: AppProps) {
     // 2. Remove from physical disk if possible
     if (workHandle) {
       try {
-        const libDir = await workHandle.getDirectoryHandle('User_Library', { create: false });
-        await libDir.removeEntry(fileRec.name);
+        const libDir = await workHandle.getDirectoryHandle(LIBRARY_DIR, { create: false });
+        await (await folderHandle(libDir, fileRec.folder, false)).removeEntry(fileRec.name);
       } catch (e) {
         // Might be already gone or no permission, that's okay.
       }
@@ -2164,7 +2186,7 @@ function App({ onExitToHub }: AppProps) {
   // Ensure User_Library directory exists when manager opens
   useEffect(() => {
     if (showLibraryManager && workHandle) {
-      workHandle.getDirectoryHandle('User_Library', { create: true }).catch(e => {
+      workHandle.getDirectoryHandle(LIBRARY_DIR, { create: true }).catch(e => {
         console.error("Failed to create/access User_Library folder", e);
       });
     }
