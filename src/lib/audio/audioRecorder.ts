@@ -358,6 +358,7 @@ export class AudioRecorder {
         this.recording = false;
         this.collecting = false;
         this.releaseWakeLock();
+        document.removeEventListener('visibilitychange', this.onVisibility);
         this.stream?.getTracks().forEach(t => t.stop());
         this.source?.disconnect();
         if (this.node) {
