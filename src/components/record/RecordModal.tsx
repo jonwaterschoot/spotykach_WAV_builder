@@ -10,6 +10,7 @@ import {
     type ChannelMode, type InputDevice, type OpenInput, type Take,
 } from '../../lib/audio/audioRecorder';
 import { TakePlayer } from '../../lib/audio/takePlayer';
+import { barSeconds, LOOP_BPM_MAX, LOOP_BPM_MIN, tidyBpm } from '../../lib/audio/loopTempo';
 import { useEscapeKey } from '../../shell/escapeStack';
 import { loadPhoneMode } from '../../mangler/ui/phoneMode';
 import { formatSeconds } from '../../mangler/ui/format';
@@ -19,7 +20,7 @@ import { ConfirmModal } from '../ConfirmModal';
 import { SmartTagInput } from '../SmartTagInput';
 import { InputMeter, type Levels } from './InputMeter';
 import { TakeWaveform } from './TakeWaveform';
-import { minFrames, zoomView, type FrameRange } from './frameRange';
+import { minFrames, snapToBars, zoomView, type FrameRange } from './frameRange';
 
 /**
  * One window for recording, from every place that can record. It knows nothing
@@ -77,6 +78,17 @@ const defaultName = (at: Date) => {
 
 const parseTags = (raw: string) => raw.split(',').map(t => t.trim()).filter(Boolean);
 
+/** A tempo the editor's loop tools accept, or null. */
+const parseBpm = (text: string) => {
+    const bpm = parseFloat(text.replace(',', '.'));
+    return bpm >= LOOP_BPM_MIN && bpm <= LOOP_BPM_MAX ? bpm : null;
+};
+
+const formatBars = (bars: number) => {
+    const whole = Math.round(bars);
+    return Math.abs(bars - whole) < 0.005 ? `${whole} bar${whole === 1 ? '' : 's'}` : `${bars.toFixed(2)} bars`;
+};
+
 /** Text entry, where R and Space are typed. On a focused checkbox, as on a button, the window's keys still work. */
 const isTyping = (el: EventTarget | null) =>
     el instanceof HTMLElement && (el.isContentEditable || /^(TEXTAREA|SELECT)$/.test(el.tagName)
@@ -126,6 +138,8 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
     const [tagInput, setTagInput] = useState('');
     const [saved, setSaved] = useState<{ name: string; target: string }[]>([]);
     const [busyTarget, setBusyTarget] = useState<string | null>(null);
+    /** Snap to bars: the tempo as typed. One in range snaps the handles. */
+    const [bpmText, setBpmText] = useState('');
     const [confirm, setConfirm] = useState<null | 'close' | 'new-take'>(null);
     /** Names this window has saved, on top of `takenNames` (which the host may update late). */
     const savedNames = useRef(new Set<string>());
@@ -242,6 +256,20 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
         if (!take) return;
         const inside = frame >= selection.start && frame < selection.end;
         play(frame, inside ? selection.end : take.length, false);
+    };
+
+    // --- Faster cutting
+
+    const bpm = parseBpm(bpmText);
+    const barFrames = take && bpm ? barSeconds(bpm) * take.sampleRate : undefined;
+
+    /** A tempo typed in fits the selection to whole bars from its start. */
+    const changeBpm = (text: string) => {
+        setBpmText(text);
+        const next = parseBpm(text);
+        if (!take || !next) return;
+        const end = snapToBars(selection.start, selection.end, barSeconds(next) * take.sampleRate, take.length);
+        if (end !== null) setSelection({ start: selection.start, end });
     };
 
     // --- Leaving
@@ -534,6 +562,7 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
                     onSeek={seek}
                     playhead={() => player().position()}
                     markSeconds={slotTarget ? HARDWARE_MAX_SECONDS : undefined}
+                    barFrames={barFrames}
                 />
                 {view.end - view.start < take.length && (
                     <input
@@ -572,12 +601,29 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
             <div className="text-sm text-gray-400">
                 Selection {formatSeconds(selection.start / take.sampleRate)} to {formatSeconds(selection.end / take.sampleRate)}:{' '}
                 <span className="font-bold text-white">{formatSeconds(selectionSeconds)}</span> of {formatSeconds(take.duration)}
+                {barFrames && bpm && <>, <span className="font-bold text-white">{formatBars((selection.end - selection.start) / barFrames)}</span> at {tidyBpm(bpm)} BPM</>}
                 {slotTarget && selectionSeconds > HARDWARE_MAX_SECONDS && (
                     <div className="mt-1 flex items-start gap-2 text-xs text-synthux-yellow">
                         <AlertTriangle size={14} className="mt-0.5 shrink-0" />
                         Longer than {HARDWARE_MAX_SECONDS} s. A Spotykach slot plays the first {HARDWARE_MAX_SECONDS} s; trim it later in the editor.
                     </div>
                 )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+                <label className="ml-auto flex items-center gap-2 text-sm text-gray-300" title="With a tempo, a dragged handle lands whole bars of 4/4 from the other one">
+                    Snap to bars at
+                    <input
+                        type="text"
+                        inputMode="decimal"
+                        value={bpmText}
+                        onChange={e => changeBpm(e.target.value)}
+                        placeholder="BPM"
+                        aria-label="BPM"
+                        className="w-20 rounded-lg border border-gray-700 bg-black/40 px-2 py-1.5 text-sm text-white outline-none focus:border-synthux-blue"
+                    />
+                    BPM
+                </label>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">

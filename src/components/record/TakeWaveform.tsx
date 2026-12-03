@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Take } from '../../lib/audio/audioRecorder';
-import { minFrames, zoomView, type FrameRange } from './frameRange';
+import { minFrames, snapToBars, zoomView, type FrameRange } from './frameRange';
 
 interface TakeWaveformProps {
     take: Take | null;
@@ -22,6 +22,11 @@ interface TakeWaveformProps {
     playhead?: () => number | null;
     /** A line this many seconds after the take's start (live) or the selection's start (cut). */
     markSeconds?: number;
+    /**
+     * One bar, in frames. A dragged handle lands a whole number of bars (at least
+     * one) from the other end, and the bar lines show inside the selection.
+     */
+    barFrames?: number;
 }
 
 const COLORS = {
@@ -35,6 +40,7 @@ const COLORS = {
     mark: '#ffb900',
     playhead: '#ffffff',
     ruler: '#6b7280',
+    bar: 'rgba(255, 255, 255, 0.22)',
 };
 
 /** Pixels a handle can be grabbed from, by pointer type. */
@@ -49,7 +55,7 @@ const formatTick = (s: number, step: number) => {
 };
 
 export const TakeWaveform = ({
-    take, height, live, view, selection, onSelection, onSelectionEnd, onView, onSeek, playhead, markSeconds,
+    take, height, live, view, selection, onSelection, onSelectionEnd, onView, onSeek, playhead, markSeconds, barFrames,
 }: TakeWaveformProps) => {
     const box = useRef<HTMLDivElement>(null);
     const base = useRef<HTMLCanvasElement>(null);
@@ -124,6 +130,13 @@ export const TakeWaveform = ({
                 paint(COLORS.inside, sel.x0, sel.x1);
             } else {
                 paint(COLORS.live, 0, w);
+            }
+        }
+
+        if (sel && selection && barFrames) {
+            g.fillStyle = COLORS.bar;
+            for (let f = selection.start + barFrames; f < selection.end - 1; f += barFrames) {
+                g.fillRect(Math.round(xOf(f)), 0, Math.max(1, dpr), h);
             }
         }
 
@@ -242,11 +255,22 @@ export const TakeWaveform = ({
         }
         const at = frameAt(e.clientX);
         const least = minFrames(take);
-        if (d.kind === 'start') onSelection({ start: Math.max(0, Math.min(at, selection.end - least)), end: selection.end });
-        else if (d.kind === 'end') onSelection({ start: selection.start, end: Math.min(take.length, Math.max(at, selection.start + least)) });
-        else {
+        // With a bar length, the dragged end lands whole bars from the fixed one.
+        const snap = (fixed: number, to: number) => (barFrames ? snapToBars(fixed, to, barFrames, take.length) : null);
+        if (d.kind === 'start') {
+            const start = snap(selection.end, Math.min(at, selection.end - 1)) ?? Math.max(0, Math.min(at, selection.end - least));
+            onSelection({ start, end: selection.end });
+        } else if (d.kind === 'end') {
+            const end = snap(selection.start, Math.max(at, selection.start + 1)) ?? Math.min(take.length, Math.max(at, selection.start + least));
+            onSelection({ start: selection.start, end });
+        } else {
             if (!d.moved && Math.abs(e.clientX - d.x) < CLICK_SLOP) return;
             d.moved = true;
+            const snapped = snap(d.anchor, at);
+            if (snapped !== null) {
+                onSelection({ start: Math.min(d.anchor, snapped), end: Math.max(d.anchor, snapped) });
+                return;
+            }
             const start = Math.min(d.anchor, at);
             onSelection({ start, end: Math.max(start + least, Math.max(d.anchor, at)) });
         }
