@@ -7,6 +7,7 @@ import type { FileRecord, UserLibrary } from '../types';
 import { resultLicense } from './license';
 import { toM8Wav } from '../lib/audio/m8Wav';
 import JSZip from 'jszip';
+import { claimFileName } from '../utils/fileName';
 
 /**
  * The mangler's ways out besides a download: Browse's pool, Studio's user
@@ -51,9 +52,7 @@ export async function saveResultsToLibrary(results: MangleResultEntry[]): Promis
     const names: string[] = [];
 
     for (const r of results) {
-        let fileName = `${r.name}.wav`;
-        for (let n = 2; taken.has(fileName.toLowerCase()); n++) fileName = `${r.name}-${n}.wav`;
-        taken.add(fileName.toLowerCase());
+        const fileName = claimFileName(r.name, taken);
 
         const id = newId();
         const versionId = newId();
@@ -135,9 +134,7 @@ export async function resultsForM8(results: MangleResultEntry[]): Promise<{ blob
     const zip = new JSZip();
     const taken = new Set<string>();
     results.forEach((r, i) => {
-        let fileName = `${r.name}.wav`;
-        for (let n = 2; taken.has(fileName.toLowerCase()); n++) fileName = `${r.name}-${n}.wav`;
-        taken.add(fileName.toLowerCase());
+        const fileName = claimFileName(r.name, taken);
         zip.file(fileName, wavs[i]);
     });
     return { blob: await zip.generateAsync({ type: 'blob' }), fileName: `mangler-m8-${results.length}.zip` };

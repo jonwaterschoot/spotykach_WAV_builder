@@ -9,6 +9,7 @@ import { LocalFolderBrowser } from './LocalFolderBrowser';
 import { saveKnownTags } from '../utils/tagStore';
 import { detectCueChunk } from '../utils/importUtils';
 import { useEscapeKey } from '../shell/escapeStack';
+import { sanitizeFileName } from '../utils/fileName';
 
 const COMMON_LICENSES = [
     { label: "Standard Copyright / All Rights Reserved", value: "", short: "ARR" },
@@ -335,10 +336,6 @@ export const LibraryManager = ({
             return renamed.toLowerCase().endsWith('.flac') ? renamed : `${renamed}.flac`;
         }
         return file.name;
-    };
-
-    const sanitizeFileName = (name: string) => {
-        return name.replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').trim();
     };
 
     const renameWithExistingExtension = (baseName: string, currentName: string) => {
