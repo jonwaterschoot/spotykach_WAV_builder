@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { FileAudio, GripVertical, ChevronDown, ChevronRight, Play, Square, List, LayoutList, FolderPlus, Download, Trash2, X, Check, ArrowRightToLine, ArrowDownAZ, ArrowUpAZ, Palette, ListOrdered } from 'lucide-react';
+import { FileAudio, GripVertical, ChevronDown, ChevronRight, Play, Square, List, LayoutList, FolderPlus, Download, Trash2, X, Check, ArrowRightToLine, ArrowDownAZ, ArrowUpAZ, Palette, ListOrdered, Mic } from 'lucide-react';
 import type { FileRecord, AppState } from '../types';
 import { TAPE_COLORS } from '../types';
 import { useAudioPlayer } from '../contexts/AudioPlayerContext';
@@ -56,6 +56,8 @@ interface FileBrowserProps {
     onBulkDeleteFiles?: (fileIds: string[]) => void;
     onFillFreeSlots?: (fileIds: string[]) => void;
     onRenameFile?: (fileId: string, newName: string) => void;
+    /** Opens the Record window with the pool as its first place. */
+    onRecord?: () => void;
     currentProjectName?: string;
     workFolderName?: string;
 }
@@ -72,6 +74,7 @@ export const FileBrowser = ({
     onBulkDeleteFiles, 
     onFillFreeSlots, 
     onRenameFile,
+    onRecord,
     currentProjectName,
     workFolderName
 }: FileBrowserProps) => {
@@ -649,6 +652,17 @@ export const FileBrowser = ({
                             {isUnassignedOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                             Project Pool ({unassignedFiles.length})
                         </button>
+
+                        {onRecord && (
+                            <button
+                                onClick={(e) => { e.stopPropagation(); onRecord(); }}
+                                className="p-1 rounded bg-gray-800 hover:bg-synthux-red/20 text-gray-400 hover:text-synthux-red transition-colors"
+                                title="Record into the Project Pool, from a microphone or an audio interface"
+                                aria-label="Record into the Project Pool"
+                            >
+                                <Mic size={12} />
+                            </button>
+                        )}
 
                         {/* Select All Button */}
                         <button

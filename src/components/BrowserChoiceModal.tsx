@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X, FolderOpen, HardDrive, Dices, AudioWaveform } from 'lucide-react';
+import { X, FolderOpen, HardDrive, Dices, AudioWaveform, Mic } from 'lucide-react';
 
 interface BrowserChoiceModalProps {
     isOpen: boolean;
@@ -9,9 +9,11 @@ interface BrowserChoiceModalProps {
     onMangler?: () => void;
     /** Next to it: make a drum or FM hit for the slot in the mangler's synth. Never remembered. */
     onSynth?: () => void;
+    /** And record one from a microphone or an interface. Never remembered. */
+    onRecord?: () => void;
 }
 
-const BrowserChoiceModal = ({ isOpen, onClose, onChoice, onMangler, onSynth }: BrowserChoiceModalProps) => {
+const BrowserChoiceModal = ({ isOpen, onClose, onChoice, onMangler, onSynth, onRecord }: BrowserChoiceModalProps) => {
     const [remember, setRemember] = useState(false);
 
     if (!isOpen) return null;
@@ -54,7 +56,7 @@ const BrowserChoiceModal = ({ isOpen, onClose, onChoice, onMangler, onSynth }: B
                         </span>
                     </button>
 
-                    {(onMangler || onSynth) && (
+                    {(onMangler || onSynth || onRecord) && (
                         <div className="flex gap-2">
                             {onMangler && (
                                 <button
@@ -77,6 +79,17 @@ const BrowserChoiceModal = ({ isOpen, onClose, onChoice, onMangler, onSynth }: B
                                 >
                                     <AudioWaveform size={16} />
                                     <span className="font-bold">Synth</span>
+                                </button>
+                            )}
+                            {onRecord && (
+                                <button
+                                    onClick={onRecord}
+                                    className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm text-gray-400 border border-gray-800
+                                        hover:border-synthux-red/60 hover:text-synthux-red transition-all"
+                                    title="Record from a microphone or an audio interface, then cut what goes in the slot"
+                                >
+                                    <Mic size={16} />
+                                    <span className="font-bold">Record</span>
                                 </button>
                             )}
                         </div>

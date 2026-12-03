@@ -52,8 +52,11 @@ interface RecordModalProps {
     isOpen: boolean;
     onClose: () => void;
     targets: RecordTarget[];
-    /** Saves one cut. A rejection is shown in the window and the take is kept. */
-    onCut: (targetId: string, cut: RecordedCut) => Promise<void>;
+    /**
+     * Saves one cut, and may say where it went ("Blue 4") for the saved list. A
+     * rejection is shown in the window and the take is kept.
+     */
+    onCut: (targetId: string, cut: RecordedCut) => Promise<string | void>;
     /** File names already in the project pool and the user library. */
     takenNames?: readonly string[];
 }
@@ -370,9 +373,9 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [] }: RecordModalP
         const name = claimFileName(cleanBase, new Set([...taken, ...savedNames.current]));
         try {
             const buffer = await extractCut(take, selection.start, selection.end, declick);
-            await onCut(target.id, { buffer, name, tags: Array.from(new Set([...tags, ...parseTags(tagInput)])) });
+            const where = await onCut(target.id, { buffer, name, tags: Array.from(new Set([...tags, ...parseTags(tagInput)])) });
             savedNames.current.add(name.toLowerCase());
-            setSaved(s => [...s, { name, target: target.label }]);
+            setSaved(s => [...s, { name, target: where || target.label }]);
             if (!target.keepsOpen) close();
         } catch (e) {
             setError(`${target.label} failed: ${e instanceof Error ? e.message : String(e)}. The take is still here, try again.`);

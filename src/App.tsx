@@ -15,6 +15,8 @@ import { AboutHelpModal } from './components/AboutHelpModal';
 // dynamic modal imports
 import { ExportProgressModal } from './components/ExportProgressModal';
 import BrowserChoiceModal from './components/BrowserChoiceModal';
+import type { RecordedCut, RecordTarget } from './components/record/RecordModal';
+import { fileFromCut } from './components/record/recordedFile';
 import type { StudioSourceFile } from './modes/MangleMode';
 import { TapeIcon } from './components/TapeIcon';
 import { DuplicateResolveModal } from './components/DuplicateResolveModal';
@@ -31,6 +33,7 @@ const SampleBrowser = React.lazy(() => import('./components/SampleBrowser').then
 const ExportModal = React.lazy(() => import('./components/ExportModal').then(m => ({ default: m.ExportModal })));
 const LibrarySyncModal = React.lazy(() => import('./components/LibrarySyncModal').then(m => ({ default: m.LibrarySyncModal })));
 const WorkspaceBackupModal = React.lazy(() => import('./components/WorkspaceBackupModal').then(m => ({ default: m.WorkspaceBackupModal })));
+const RecordModal = React.lazy(() => import('./components/record/RecordModal').then(m => ({ default: m.RecordModal })));
 const ConfigModal = React.lazy(() => import('./components/ConfigModal').then(m => ({ default: m.ConfigModal })));
 const MangleMode = React.lazy(() => import('./modes/MangleMode'));
 
@@ -185,6 +188,8 @@ function App({ onExitToHub }: AppProps) {
     height: Math.min(window.innerHeight * 0.85, 800)
   });
   const [showBrowserChoiceModal, setShowBrowserChoiceModal] = useState(false);
+  /** The Record window, opened from an empty slot or from the Project Pool (`slot` null). */
+  const [recordFrom, setRecordFrom] = useState<{ slot: { color: TapeColor; slotId: number } | null } | null>(null);
 
   const [showDuplicateModal, setShowDuplicateModal] = useState(false);
   const [showNews, setShowNews] = useState(false);
@@ -4407,8 +4412,8 @@ function App({ onExitToHub }: AppProps) {
       const active = document.activeElement as HTMLElement;
       if (active?.tagName === 'INPUT' || active?.tagName === 'TEXTAREA') return;
       if (active !== document.body && active?.getAttribute('tabindex') !== null) return;
-      // The mangler covers the grid; its lists scroll with the arrows.
-      if (showMangler) return;
+      // The mangler covers the grid; its lists scroll with the arrows. So does the Record window.
+      if (showMangler || recordFrom) return;
 
       if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
       e.preventDefault();
@@ -4462,7 +4467,7 @@ function App({ onExitToHub }: AppProps) {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedSlots, lastSelectedSlot, anchorSlot, showMangler]);
+  }, [selectedSlots, lastSelectedSlot, anchorSlot, showMangler, recordFrom]);
 
   const handleAllViewSlotClick = (slotId: number, color: TapeColor) => {
     // 1. Switch Context
@@ -4827,6 +4832,78 @@ function App({ onExitToHub }: AppProps) {
       return { ...prev, files: nextFiles, tapes: { ...prev.tapes, [target.color]: { ...tape, slots } } };
     });
     setManglerTarget(null);
+  };
+
+  // ─── Recording ───
+  // The Record window from an empty slot or the Project Pool. Each cut comes back
+  // as a new project file, or a new user library file.
+
+  const openRecorder = (slotId: number | null) => {
+    setRecordFrom({ slot: slotId !== null ? { color: currentTapeColor, slotId } : null });
+    setShowBrowserChoiceModal(false);
+    setTargetSlotForUpload(null);
+  };
+
+  /** The tape cuts go to, and the first empty slot on it from `fromId` on, then before it. */
+  const recordTape = recordFrom?.slot?.color ?? currentTapeColor;
+  const nextEmptySlot = (fromId = 1): number | null => {
+    const empty = state.tapes[recordTape].slots.filter(s => !s.fileId).map(s => s.id);
+    return empty.find(id => id >= fromId) ?? empty[0] ?? null;
+  };
+
+  const recordTargets: RecordTarget[] = (() => {
+    if (!recordFrom) return [];
+    const from = recordFrom.slot;
+    const next: RecordTarget = {
+      id: 'next', label: 'Assign to next empty slot', keepsOpen: true, slot: true,
+      disabledReason: nextEmptySlot(from?.slotId) === null ? `No empty slot on the ${recordTape} tape.` : undefined,
+    };
+    const library: RecordTarget = { id: 'library', label: 'Save to User Library', keepsOpen: true };
+    if (!from) return [{ id: 'pool', label: 'Add to Project Pool', primary: true, keepsOpen: true }, next, library];
+    const filled = !!state.tapes[from.color].slots.find(s => s.id === from.slotId)?.fileId;
+    return [
+      { id: 'slot', label: 'Assign to this slot', primary: true, slot: true, disabledReason: filled ? 'This slot has a file now.' : undefined },
+      next,
+      { id: 'pool', label: 'Send to Project Pool', keepsOpen: true },
+      library,
+    ];
+  })();
+
+  /** Names a cut must not take: the project's files and the user library's. */
+  const recordTakenNames = useMemo(() => recordFrom ? [
+    ...Object.values(state.files).map(f => `${f.name.replace(/\.[^/.]+$/, '')}.wav`),
+    ...Object.values(userLibrary.files).map(f => f.name),
+  ] : [], [recordFrom, state.files, userLibrary.files]);
+
+  const handleRecordedCut = async (targetId: string, cut: RecordedCut): Promise<string> => {
+    if (targetId === 'library') {
+      const file = fileFromCut(cut, 'library', true);
+      setUserLibrary(prev => ({ ...prev, files: { ...prev.files, [file.id]: file } }));
+      return 'User Library';
+    }
+    if (targetId === 'pool') {
+      const file = fileFromCut(cut, 'project', true);
+      setState(prev => ({ ...prev, files: { ...prev.files, [file.id]: file } }));
+      return 'Project Pool';
+    }
+    const from = recordFrom?.slot;
+    const slotId = targetId === 'slot' ? from?.slotId : nextEmptySlot(from?.slotId);
+    if (slotId === undefined || slotId === null) throw new Error(`no empty slot on the ${recordTape} tape`);
+    const file = fileFromCut(cut, 'project', false);
+    const color = recordTape;
+    setState(prev => {
+      const tape = prev.tapes[color];
+      // Filled since the click: keep the cut in the pool rather than replace a file.
+      if (tape.slots.find(s => s.id === slotId)?.fileId) {
+        return { ...prev, files: { ...prev.files, [file.id]: { ...file, isParked: true } } };
+      }
+      return {
+        ...prev,
+        files: { ...prev.files, [file.id]: file },
+        tapes: { ...prev.tapes, [color]: { ...tape, slots: tape.slots.map(s => s.id === slotId ? { ...s, fileId: file.id } : s) } },
+      };
+    });
+    return `${color} tape, slot ${slotId}`;
   };
 
   const handleResetEmptySlotBrowserPreference = () => {
@@ -5512,6 +5589,7 @@ function App({ onExitToHub }: AppProps) {
                 onBulkDeleteFiles={onBulkDeleteFiles}
                 onFillFreeSlots={handleFillAllFreeSlots}
                 onRenameFile={handleRenameFile}
+                onRecord={() => openRecorder(null)}
               />
 
               {/* Grid Area */}
@@ -5859,7 +5937,20 @@ function App({ onExitToHub }: AppProps) {
               }}
               onMangler={() => openMangler(targetSlotForUpload)}
               onSynth={() => openMangler(targetSlotForUpload, true)}
+              onRecord={() => openRecorder(targetSlotForUpload)}
             />
+
+            {recordFrom && (
+              <Suspense fallback={null}>
+                <RecordModal
+                  isOpen
+                  onClose={() => setRecordFrom(null)}
+                  targets={recordTargets}
+                  onCut={handleRecordedCut}
+                  takenNames={recordTakenNames}
+                />
+              </Suspense>
+            )}
 
             {
               showDuplicateModal && (
