@@ -16,6 +16,8 @@ interface ConfirmModalProps {
     showCancel?: boolean;
     /** Room for three buttons with long labels side by side. */
     wide?: boolean;
+    /** Stacking layer, for a confirm asked from a window above the usual modals. */
+    layerClass?: string;
 }
 
 export const ConfirmModal = ({
@@ -31,13 +33,14 @@ export const ConfirmModal = ({
     isDestructive = false,
     showCancel = true,
     wide = false,
+    layerClass = 'z-[100]',
 }: ConfirmModalProps) => {
     useEscapeKey(onClose, isOpen);
 
     if (!isOpen) return null;
 
     return (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-[100] p-6 animate-in fade-in duration-200">
+        <div className={`fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center ${layerClass} p-6 animate-in fade-in duration-200`}>
             <div className={`bg-synthux-panel border border-gray-800 rounded-2xl w-full ${wide ? 'max-w-lg' : 'max-w-md'} max-h-full overflow-y-auto overflow-x-hidden shadow-2xl flex flex-col animate-in zoom-in-95 duration-200`}>
 
                 {/* Header */}
