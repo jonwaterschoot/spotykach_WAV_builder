@@ -4906,10 +4906,13 @@ function App({ onExitToHub }: AppProps) {
   const replacedFile = recordFrom?.kind === 'editor' ? state.files[recordFrom.fileId] : undefined;
   const recordBanner = recordFrom?.kind === 'editor' && replacedFile ? (
     <ReplaceNotice
+      action="Replace this slot's file"
       fileName={replacedFile.name}
-      slotLabel={`${recordFrom.color} slot ${recordFrom.slotId}`}
+      place={`${recordFrom.color} slot ${recordFrom.slotId}`}
+      pool="the Project Pool"
       versions={replacedFile.versions.length}
-      usedElsewhere={usedInAnotherSlot(state.tapes, recordFrom)}
+      scope="the project"
+      stays={usedInAnotherSlot(state.tapes, recordFrom) ? `${replacedFile.name} stays in the project: another slot uses it.` : undefined}
       editsLost={isEditorDirty}
       keep={keepReplacedFile}
       onKeepChange={setKeepReplacedFile}
