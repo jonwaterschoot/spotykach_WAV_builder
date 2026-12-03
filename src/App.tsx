@@ -206,6 +206,12 @@ function App({ onExitToHub }: AppProps) {
   const [recordFrom, setRecordFrom] = useState<RecordFrom | null>(null);
   /** The Record window's "Keep … in the Project Pool", for the file a recording replaces. */
   const [keepReplacedFile, setKeepReplacedFile] = useState(true);
+  /**
+   * Slots the open Record window has filled, as "Blue:4". Its hits are saved one
+   * after another in one click, faster than `state` renders, so the next empty
+   * slot is looked up past these too.
+   */
+  const recordClaimed = useRef(new Set<string>());
 
   const [showDuplicateModal, setShowDuplicateModal] = useState(false);
   const [showNews, setShowNews] = useState(false);
@@ -4856,6 +4862,7 @@ function App({ onExitToHub }: AppProps) {
   const openRecorder = (from: RecordFrom) => {
     setRecordFrom(from);
     setKeepReplacedFile(true);
+    recordClaimed.current.clear();
     // The empty slot's chooser hands over to the window. The library and the
     // editor stay open under it, so the browser keeps its target slot.
     if (from.kind === 'slot' || from.kind === 'pool') {
@@ -4867,7 +4874,8 @@ function App({ onExitToHub }: AppProps) {
   /** The tape cuts go to, and the first empty slot on it from `fromId` on, then before it. */
   const recordTape = recordFrom?.kind === 'slot' || recordFrom?.kind === 'editor' ? recordFrom.color : currentTapeColor;
   const nextEmptySlot = (fromId = 1): number | null => {
-    const empty = state.tapes[recordTape].slots.filter(s => !s.fileId).map(s => s.id);
+    const empty = state.tapes[recordTape].slots
+      .filter(s => !s.fileId && !recordClaimed.current.has(`${recordTape}:${s.id}`)).map(s => s.id);
     return empty.find(id => id >= fromId) ?? empty[0] ?? null;
   };
   const recordFromSlotId = recordFrom?.kind === 'slot' ? recordFrom.slotId : undefined;
@@ -4966,6 +4974,7 @@ function App({ onExitToHub }: AppProps) {
     if (slotId === undefined || slotId === null) throw new Error(`no empty slot on the ${recordTape} tape`);
     const file = fileFromCut(cut, 'project', false);
     const color = recordTape;
+    recordClaimed.current.add(`${color}:${slotId}`);
     setState(prev => {
       const tape = prev.tapes[color];
       // Filled since the click: keep the cut in the pool rather than replace a file.

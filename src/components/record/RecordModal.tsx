@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
-    X, Mic, Square, Circle, Play, ZoomIn, ZoomOut, Maximize2, Scan, RotateCcw, AlertTriangle, Check, Loader2,
+    X, Mic, Square, Circle, Play, ZoomIn, ZoomOut, Maximize2, Scan, RotateCcw, AlertTriangle, Check, Loader2, Scissors,
 } from 'lucide-react';
 import {
     AudioRecorder, CHANNEL_MODES, CLIP_LEVEL, InputSuperseded, TAKE_LIMIT_SECONDS, TAKE_LIMIT_WARNING_SECONDS,
@@ -11,6 +11,8 @@ import {
 } from '../../lib/audio/audioRecorder';
 import { TakePlayer } from '../../lib/audio/takePlayer';
 import { barSeconds, LOOP_BPM_MAX, LOOP_BPM_MIN, tidyBpm } from '../../lib/audio/loopTempo';
+import type { HitClass } from '../../mangler/hits';
+import { findHitsInMono } from '../../mangler/hitsClient';
 import { useEscapeKey } from '../../shell/escapeStack';
 import { loadPhoneMode } from '../../mangler/ui/phoneMode';
 import { formatSeconds } from '../../mangler/ui/format';
@@ -89,6 +91,15 @@ const formatBars = (bars: number) => {
     return Math.abs(bars - whole) < 0.005 ? `${whole} bar${whole === 1 ? '' : 's'}` : `${bars.toFixed(2)} bars`;
 };
 
+/** A hit found by Split into hits, in take frames. */
+interface TakeHit { start: number; end: number; cls: HitClass; on: boolean }
+
+const HIT_CLASS_COLOR: Record<HitClass, string> = {
+    low: 'text-synthux-orange',
+    mid: 'text-synthux-yellow',
+    high: 'text-synthux-blue',
+};
+
 /** Text entry, where R and Space are typed. On a focused checkbox, as on a button, the window's keys still work. */
 const isTyping = (el: EventTarget | null) =>
     el instanceof HTMLElement && (el.isContentEditable || /^(TEXTAREA|SELECT)$/.test(el.tagName)
@@ -138,6 +149,16 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
     const [tagInput, setTagInput] = useState('');
     const [saved, setSaved] = useState<{ name: string; target: string }[]>([]);
     const [busyTarget, setBusyTarget] = useState<string | null>(null);
+    /** Hits saved so far by the busy target. */
+    const [progress, setProgress] = useState<{ done: number; of: number } | null>(null);
+    /** Split into hits: the hits found in the range that was split, each ticked or not. */
+    const [hits, setHits] = useState<TakeHit[] | null>(null);
+    const [splitting, setSplitting] = useState(false);
+    const [sensitivity, setSensitivity] = useState(0.5);
+    const splitRange = useRef<FrameRange | null>(null);
+    /** Counts splits, so a slower earlier one can't overwrite a later one. */
+    const splitRun = useRef(0);
+    const resplitTimer = useRef(0);
     /** Snap to bars: the tempo as typed. One in range snaps the handles. */
     const [bpmText, setBpmText] = useState('');
     const [confirm, setConfirm] = useState<null | 'close' | 'new-take'>(null);
@@ -200,8 +221,17 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
         setPhase('recording');
     };
 
+    const clearHits = () => {
+        splitRun.current++;
+        window.clearTimeout(resplitTimer.current);
+        splitRange.current = null;
+        setHits(null);
+        setSplitting(false);
+    };
+
     /** Shows the Cut view for `t`, or Ready again when nothing was recorded. */
     const finishTake = (t: Take | null, note?: string) => {
+        clearHits();
         recorder().closeInput();
         setInput(null);
         if (!t || t.length === 0) {
@@ -260,6 +290,37 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
 
     // --- Faster cutting
 
+    /** Finds the hits in `range`, one mono copy of it at a time, in the hit worker. */
+    const split = async (range: FrameRange, sens: number) => {
+        if (!take) return;
+        const run = ++splitRun.current;
+        setSplitting(true);
+        setError(null);
+        try {
+            const found = await findHitsInMono(take.mono(range.start, range.end), take.sampleRate, { sensitivity: sens });
+            if (run !== splitRun.current) return;
+            splitRange.current = range;
+            setHits(found.map(h => ({ start: range.start + h.start, end: range.start + h.end, cls: h.cls, on: true })));
+        } catch (e) {
+            if (run === splitRun.current) setError(`Split into hits failed: ${e instanceof Error ? e.message : String(e)}`);
+        } finally {
+            if (run === splitRun.current) setSplitting(false);
+        }
+    };
+
+    /** Splits the same range again once the slider rests. */
+    const changeSensitivity = (value: number) => {
+        setSensitivity(value);
+        const range = splitRange.current;
+        if (!range) return;
+        window.clearTimeout(resplitTimer.current);
+        resplitTimer.current = window.setTimeout(() => void split(range, value), 250);
+    };
+    useEffect(() => () => window.clearTimeout(resplitTimer.current), []);
+
+    const tickHits = (on: (hit: TakeHit, index: number) => boolean) =>
+        setHits(hs => hs && hs.map((h, i) => ({ ...h, on: on(h, i) })));
+
     const bpm = parseBpm(bpmText);
     const barFrames = take && bpm ? barSeconds(bpm) * take.sampleRate : undefined;
 
@@ -292,6 +353,7 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
 
     const backToReady = () => {
         stopPlayback();
+        clearHits();
         setTake(null);
         setSaved([]);
         setNotice(null);
@@ -398,21 +460,43 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
         [cleanBase, taken, saved], // eslint-disable-line react-hooks/exhaustive-deps
     );
 
+    /** With hits listed, the targets save the ticked ones; otherwise the selection. */
+    const ticked = hits?.filter(h => h.on) ?? null;
+
+    /** Why a target can't take what is picked now: the host's reason, or the hits'. */
+    const blockedBy = (target: RecordTarget) => target.disabledReason
+        ?? (ticked?.length === 0 ? 'Tick a hit first' : undefined)
+        ?? (ticked && ticked.length > 1 && !target.keepsOpen ? 'Takes one cut: tick a single hit' : undefined);
+
     const saveCut = async (target: RecordTarget) => {
-        if (!take || busyTarget || target.disabledReason) return;
+        if (!take || busyTarget || blockedBy(target)) return;
+        const ranges: FrameRange[] = ticked ?? [selection];
+        const cutTags = Array.from(new Set([...tags, ...parseTags(tagInput)]));
         setBusyTarget(target.id);
+        setProgress(ticked ? { done: 0, of: ranges.length } : null);
         setError(null);
-        const name = claimFileName(cleanBase, new Set([...taken, ...savedNames.current]));
+        let done = 0;
         try {
-            const buffer = await extractCut(take, selection.start, selection.end, declick);
-            const where = await onCut(target.id, { buffer, name, tags: Array.from(new Set([...tags, ...parseTags(tagInput)])) });
-            savedNames.current.add(name.toLowerCase());
-            setSaved(s => [...s, { name, target: where || target.label }]);
+            for (const range of ranges) {
+                const name = claimFileName(cleanBase, new Set([...taken, ...savedNames.current]));
+                // A hit starts on a zero crossing: de-click fades only its end.
+                const buffer = await extractCut(take, range.start, range.end, declick, !ticked);
+                const where = await onCut(target.id, { buffer, name, tags: cutTags });
+                savedNames.current.add(name.toLowerCase());
+                setSaved(s => [...s, { name, target: where || target.label }]);
+                done++;
+                if (ticked) setProgress({ done, of: ranges.length });
+            }
             if (!target.keepsOpen) close();
         } catch (e) {
-            setError(`${target.label} failed: ${e instanceof Error ? e.message : String(e)}. The take is still here, try again.`);
+            // The hits already saved are unticked, so trying again carries on from here.
+            const savedHits = new Set(ranges.slice(0, done));
+            if (ticked && done) setHits(hs => hs && hs.map(h => (savedHits.has(h) ? { ...h, on: false } : h)));
+            const after = ticked && done ? ` after ${done} of ${ranges.length} hits` : '';
+            setError(`${target.label} failed${after}: ${e instanceof Error ? e.message : String(e)}. The take is still here, try again.`);
         } finally {
             setBusyTarget(null);
+            setProgress(null);
         }
     };
 
@@ -434,6 +518,8 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
 
     const selectionSeconds = take ? (selection.end - selection.start) / take.sampleRate : 0;
     const slotTarget = targets.some(t => t.slot);
+    /** Targets that close the window, which take one cut. */
+    const singleTargets = targets.filter(t => !t.keepsOpen && !t.disabledReason).map(t => t.label);
     const remaining = limitSeconds - elapsed;
     const unusedChannel = mode === 'left' ? 'right' : mode === 'right' ? 'left' : undefined;
 
@@ -563,6 +649,7 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
                     playhead={() => player().position()}
                     markSeconds={slotTarget ? HARDWARE_MAX_SECONDS : undefined}
                     barFrames={barFrames}
+                    marks={hits ?? undefined}
                 />
                 {view.end - view.start < take.length && (
                     <input
@@ -611,6 +698,15 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
+                <button
+                    onClick={() => void split(selection, sensitivity)}
+                    disabled={splitting}
+                    className={quiet}
+                    title="Find the hits in the selection: each becomes a cut of its own"
+                >
+                    {splitting ? <Loader2 size={14} className="animate-spin" /> : <Scissors size={14} />}
+                    {hits ? 'Split the selection again' : 'Split into hits'}
+                </button>
                 <label className="ml-auto flex items-center gap-2 text-sm text-gray-300" title="With a tempo, a dragged handle lands whole bars of 4/4 from the other one">
                     Snap to bars at
                     <input
@@ -626,11 +722,70 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
                 </label>
             </div>
 
+            {hits && (
+                <div className="space-y-2 rounded-xl border border-gray-800 bg-black/30 p-3">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-gray-300">
+                        <span><span className="font-bold text-white">{ticked?.length ?? 0}</span> of {hits.length} hits ticked</span>
+                        <label className="flex items-center gap-2 text-xs text-gray-400">
+                            Sensitivity
+                            <input
+                                type="range"
+                                min={0}
+                                max={1}
+                                step={0.05}
+                                value={sensitivity}
+                                onChange={e => changeSensitivity(Number(e.target.value))}
+                                className="w-28 accent-synthux-blue"
+                            />
+                        </label>
+                        <div className="ml-auto flex items-center gap-3 text-xs">
+                            <button onClick={() => tickHits(() => true)} className="text-gray-400 hover:text-white">All</button>
+                            <button onClick={() => tickHits(() => false)} className="text-gray-400 hover:text-white">None</button>
+                            <button onClick={clearHits} className="text-gray-400 hover:text-white">Back to one cut</button>
+                        </div>
+                    </div>
+                    {hits.length === 0 ? (
+                        <p className="text-xs text-gray-500">No hits in the selection. Raise the sensitivity, or select a louder part.</p>
+                    ) : (
+                        <ul className="grid max-h-44 gap-1 overflow-y-auto sm:grid-cols-2">
+                            {hits.map((h, i) => (
+                                <li key={h.start} className="flex items-center gap-2 rounded-md bg-black/30 px-2 py-1 text-xs text-gray-300">
+                                    <input
+                                        type="checkbox"
+                                        checked={h.on}
+                                        onChange={e => tickHits((hit, j) => (j === i ? e.target.checked : hit.on))}
+                                        aria-label={`Hit ${i + 1}`}
+                                        className="accent-synthux-blue"
+                                    />
+                                    <button
+                                        onClick={() => play(h.start, h.end, false)}
+                                        aria-label={`Play hit ${i + 1}`}
+                                        className="rounded p-1 text-gray-400 hover:bg-gray-800 hover:text-white"
+                                    >
+                                        <Play size={11} className="fill-current" />
+                                    </button>
+                                    <span className="w-6 font-mono text-gray-500">{i + 1}</span>
+                                    <span className="font-mono">{formatSeconds(h.start / take.sampleRate)}</span>
+                                    <span className="font-mono text-gray-500">{((h.end - h.start) / take.sampleRate).toFixed(2)} s</span>
+                                    <span className={`ml-auto text-[10px] font-bold uppercase ${HIT_CLASS_COLOR[h.cls]}`}>{h.cls}</span>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                    <p className="text-xs text-gray-500">
+                        The targets below save the ticked hits, one file each.
+                        {singleTargets.length > 0 && ` ${singleTargets.join(' and ')} take${singleTargets.length === 1 ? 's' : ''} a single hit.`}
+                    </p>
+                </div>
+            )}
+
             <div className="grid gap-3 sm:grid-cols-2">
                 <label className="space-y-1 text-xs font-bold uppercase tracking-wide text-gray-500">
                     <span>Name</span>
                     <input value={baseName} onChange={e => setBaseName(e.target.value)} className={field} />
-                    <span className="block font-normal normal-case tracking-normal text-gray-500">Saves as {nextName}</span>
+                    <span className="block font-normal normal-case tracking-normal text-gray-500">
+                        Saves as {nextName}{ticked && ticked.length > 1 && ', the other hits numbered on from it'}
+                    </span>
                 </label>
                 <div className="space-y-1">
                     <span className="block text-xs font-bold uppercase tracking-wide text-gray-500">Tags</span>
@@ -663,7 +818,9 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
             <label className="flex items-center gap-2 text-sm text-gray-300">
                 <input type="checkbox" checked={declick} onChange={e => setDeclick(e.target.checked)} className="accent-synthux-blue" />
                 De-click
-                <span className="text-xs text-gray-500">5 ms fade at both ends. Longer fades are in the editor.</span>
+                <span className="text-xs text-gray-500">
+                    5 ms fade at both ends{hits && ', at the end only for a hit: it starts on a zero crossing'}. Longer fades are in the editor.
+                </span>
             </label>
 
             {targets.length > 0 && (
@@ -673,12 +830,13 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
                             <button
                                 key={t.id}
                                 onClick={() => void saveCut(t)}
-                                disabled={busyTarget !== null || !!t.disabledReason}
-                                title={t.disabledReason}
+                                disabled={busyTarget !== null || !!blockedBy(t)}
+                                title={blockedBy(t)}
                                 className={t.primary ? `${button} bg-synthux-blue text-white hover:bg-blue-600` : quiet}
                             >
                                 {busyTarget === t.id && <Loader2 size={14} className="animate-spin" />}
                                 {t.label}
+                                {busyTarget === t.id && progress && <span className="font-mono text-xs opacity-80">{progress.done}/{progress.of}</span>}
                             </button>
                         ))}
                     </div>

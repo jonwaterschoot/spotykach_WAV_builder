@@ -30,13 +30,20 @@ function start(): Worker {
     return worker;
 }
 
-export function findHits(left: Float32Array, right: Float32Array, sampleRate: number, options: HitOptions = {}): Promise<Hit[]> {
+function post(l: Float32Array, r: Float32Array, sampleRate: number, options: HitOptions): Promise<Hit[]> {
     const id = nextId++;
-    const l = left.slice();
-    const r = right === left ? l : right.slice();
     const request: HitsRequest = { id, left: l, right: r, sampleRate, options };
     return new Promise((resolve, reject) => {
         waiting.set(id, { resolve, reject });
         start().postMessage(request, r === l ? [l.buffer] : [l.buffer, r.buffer]);
     });
 }
+
+export function findHits(left: Float32Array, right: Float32Array, sampleRate: number, options: HitOptions = {}): Promise<Hit[]> {
+    const l = left.slice();
+    return post(l, right === left ? l : right.slice(), sampleRate, options);
+}
+
+/** One channel, handed over rather than copied: `signal` is empty afterwards. */
+export const findHitsInMono = (signal: Float32Array, sampleRate: number, options: HitOptions = {}): Promise<Hit[]> =>
+    post(signal, signal, sampleRate, options);

@@ -98,6 +98,26 @@ export class Take {
         return out;
     }
 
+    /**
+     * Frames `[start, end)` folded to one channel (the mean of both sides), at the
+     * take's rate: half the memory of `copy`, for analysis such as finding hits.
+     */
+    mono(start: number, end: number): Float32Array {
+        start = Math.max(0, Math.min(this.length, Math.round(start)));
+        end = Math.max(start, Math.min(this.length, Math.round(end)));
+        const out = new Float32Array(end - start);
+        for (let i = this.blockAt(start), frame = start; frame < end && i < this.blocks.length; i++) {
+            const [left, right] = this.blocks[i];
+            const from = frame - this.offsets[i];
+            const to = Math.min(left.length, end - this.offsets[i]);
+            const at = frame - start;
+            if (right) for (let j = from; j < to; j++) out[at + j - from] = (left[j] + right[j]) / 2;
+            else out.set(left.subarray(from, to), at);
+            frame += to - from;
+        }
+        return out;
+    }
+
     /** The waveform of `[start, end)` in `columns` columns: lowest and highest sample of each. */
     peaks(start: number, end: number, columns: number): { min: Float32Array; max: Float32Array } {
         const min = new Float32Array(columns);
@@ -136,12 +156,13 @@ export class Take {
 
 /**
  * Frames `[start, end)` of `take` as a 48 kHz stereo buffer, with a 5 ms fade at
- * both ends when `declick` is on.
+ * both ends when `declick` is on. `fadeIn` false leaves the start alone, for a
+ * hit that already starts on a zero crossing and whose attack a fade would soften.
  */
-export async function extractCut(take: Take, start: number, end: number, declick: boolean): Promise<AudioBuffer> {
+export async function extractCut(take: Take, start: number, end: number, declick: boolean, fadeIn = true): Promise<AudioBuffer> {
     const { audioProcessor } = await import('./audioProcessor');
     let buffer = await audioProcessor.resample(take.copy(start, end), 48000);
-    if (declick) buffer = await audioProcessor.applyFades(buffer, DECLICK_SECONDS, DECLICK_SECONDS);
+    if (declick) buffer = await audioProcessor.applyFades(buffer, fadeIn ? DECLICK_SECONDS : 0, DECLICK_SECONDS);
     return buffer;
 }
 

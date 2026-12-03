@@ -27,6 +27,8 @@ interface TakeWaveformProps {
      * one) from the other end, and the bar lines show inside the selection.
      */
     barFrames?: number;
+    /** Ranges marked under the waveform, such as hits: lit when `on`. */
+    marks?: readonly { start: number; end: number; on: boolean }[];
 }
 
 const COLORS = {
@@ -41,6 +43,8 @@ const COLORS = {
     playhead: '#ffffff',
     ruler: '#6b7280',
     bar: 'rgba(255, 255, 255, 0.22)',
+    markOn: '#2dd4bf',
+    markOff: '#4b5563',
 };
 
 /** Pixels a handle can be grabbed from, by pointer type. */
@@ -55,7 +59,7 @@ const formatTick = (s: number, step: number) => {
 };
 
 export const TakeWaveform = ({
-    take, height, live, view, selection, onSelection, onSelectionEnd, onView, onSeek, playhead, markSeconds, barFrames,
+    take, height, live, view, selection, onSelection, onSelectionEnd, onView, onSeek, playhead, markSeconds, barFrames, marks,
 }: TakeWaveformProps) => {
     const box = useRef<HTMLDivElement>(null);
     const base = useRef<HTMLCanvasElement>(null);
@@ -137,6 +141,16 @@ export const TakeWaveform = ({
             g.fillStyle = COLORS.bar;
             for (let f = selection.start + barFrames; f < selection.end - 1; f += barFrames) {
                 g.fillRect(Math.round(xOf(f)), 0, Math.max(1, dpr), h);
+            }
+        }
+
+        if (!live && marks?.length) {
+            const strip = 5 * dpr;
+            for (const m of marks) {
+                const x0 = xOf(m.start), x1 = xOf(m.end);
+                if (x1 < 0 || x0 > w) continue;
+                g.fillStyle = m.on ? COLORS.markOn : COLORS.markOff;
+                g.fillRect(x0, h - strip, Math.max(1, x1 - x0 - dpr), strip);
             }
         }
 
