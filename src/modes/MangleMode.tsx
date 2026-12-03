@@ -1,10 +1,12 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AudioWaveform, Briefcase, CheckSquare, ChevronDown, Drum, FolderOpen, Grid2x2, Import, Maximize, Minimize, Search, Usb, ChevronLeft, ChevronRight, Dices, Download, FolderPlus, Library, Loader, Lock, Package,
+  AudioWaveform, Briefcase, CheckSquare, ChevronDown, Drum, FolderOpen, Grid2x2, Import, Maximize, Mic, Minimize, Search, Usb, ChevronLeft, ChevronRight, Dices, Download, FolderPlus, Library, Loader, Lock, Package,
   Crop as CropIcon, HelpCircle, Pause, Pencil, Play, ListMusic, Plus, RefreshCw, Scissors, SlidersHorizontal, Smartphone, Square, Star, HardDrive, Share, Tag, Trash2, Waves, Undo2, Unlock, X, ZoomIn,
 } from 'lucide-react';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { ExportProgressModal } from '../components/ExportProgressModal';
+import { RecordModal, type RecordedCut, type RecordTarget } from '../components/record/RecordModal';
+import { RECORDED_ORIGIN, looseFromCut, saveCutToLibraryStore } from '../components/record/recordedFile';
 import { ProjectNameModal } from '../components/modals/ProjectNameModal';
 import { WorkspaceChoiceModal } from '../components/modals/WorkspaceChoiceModal';
 import { ProjectCreatedModal } from '../shell/ProjectCreatedModal';
@@ -389,6 +391,7 @@ export const MangleMode: React.FC<MangleModeProps> = ({ onExitToHub, onEnterStud
     return next;
   });
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [recordOpen, setRecordOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(() => !appStorage.getItem(TOUR_KEY));
   /** Below lg, one column at a time: the bottom bar picks it. */
   const [pane, setPane] = useState<Pane>('sources');
@@ -559,7 +562,7 @@ export const MangleMode: React.FC<MangleModeProps> = ({ onExitToHub, onEnterStud
   const { toasts, showToast, removeToast } = useToasts();
   const player = useAudioPlayer();
 
-  useEscapeLayer(!pickerOpen && !tourOpen, () => {
+  useEscapeLayer(!pickerOpen && !tourOpen && !recordOpen, () => {
     onExitToHub();
     return true;
   });
@@ -1237,13 +1240,13 @@ export const MangleMode: React.FC<MangleModeProps> = ({ onExitToHub, onEnterStud
 
   const availableSources = useMemo(() => new Set(sources.map(s => s.id)), [sources]);
 
-  /** Audio made here back into the source pool, switched on, to mangle again. */
+  /** Audio made here back into the source pool, switched on, to mangle again. A known `duration` in `extra` skips the decode. */
   const addBlobSource = useCallback(async (
-    blob: Blob, name: string, origin: string, license: string | undefined, licenseLevel: LicenseLevel,
+    blob: Blob, name: string, origin: string, license: string | undefined, licenseLevel: LicenseLevel | undefined,
     extra: Partial<MangleSourceEntry> = {},
   ) => {
     const entry: MangleSourceEntry = {
-      id: newId(), name, origin, license, licenseLevel, blob, duration: await probeDuration(blob), enabled: true, addedAt: Date.now(),
+      id: newId(), name, origin, license, licenseLevel, blob, duration: extra.duration ?? await probeDuration(blob), enabled: true, addedAt: Date.now(),
       ...extra,
     };
     entry.blob = await putMangleSourceDiskBacked(entry);
@@ -1283,6 +1286,41 @@ export const MangleMode: React.FC<MangleModeProps> = ({ onExitToHub, onEnterStud
       showToast(`Could not add ${r.name} as a source`, 'error');
     }
   }, [addBlobSource, showToast]);
+
+  /**
+   * A recording: a source switched on, or a slice over the whole cut (its source
+   * switched off, as for a synth take), or a file in the user library.
+   */
+  const saveCut = useCallback(async (target: string, cut: RecordedCut) => {
+    if (target === 'library') {
+      const { library, name } = await saveCutToLibraryStore(cut);
+      setUserLibrary(library);
+      return name === cut.name ? 'the user library' : `the user library, as ${name}`;
+    }
+    const loose = looseFromCut(cut);
+    const source = await addBlobSource(loose.blob, stripExtension(cut.name), RECORDED_ORIGIN, undefined, undefined,
+      { duration: loose.duration, enabled: target === 'sources' });
+    if (target === 'sources') return 'the source pool';
+    const [slice] = await addSlices([{
+      start: 0, end: loose.duration, name: source.name, sourceId: source.id, sourceName: source.name, origin: RECORDED_ORIGIN,
+      peaks: slicePeaks([cut.buffer.getChannelData(0), cut.buffer.getChannelData(1)]),
+    }]);
+    if (!slice) throw new Error('the slice pool could not store it');
+    return 'the slice pool';
+  }, [addBlobSource, addSlices]);
+
+  const recordTargets = useMemo<RecordTarget[]>(() => [
+    { id: 'sources', label: 'Add to the source pool', primary: true, keepsOpen: true },
+    { id: 'slices', label: 'Add to the slice pool', keepsOpen: true },
+    // Inside Studio the routes that leave the project are left out.
+    ...(studio ? [] : [{ id: 'library', label: 'Save to User Library', keepsOpen: true }]),
+  ], [studio]);
+
+  /** Names a cut must not take: the sources' and the user library's. */
+  const recordTakenNames = useMemo(() => [
+    ...sources.map(s => `${s.name}.wav`),
+    ...Object.values(userLibrary?.files ?? {}).map(f => f.name),
+  ], [sources, userLibrary]);
 
   /** Each slice rendered (shift, direction, gain, envelope) as its own short file. */
   const slicesToSources = useCallback(async (list: MangleSliceEntry[]) => {
@@ -2605,6 +2643,14 @@ export const MangleMode: React.FC<MangleModeProps> = ({ onExitToHub, onEnterStud
               >
                 <Plus size={12} /> Files
               </button>
+              <button
+                onClick={() => { player.stop(); region.stop(); sequencer.stop(); stopSlice(); setRecordOpen(true); }}
+                className="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold text-synthux-red
+                  border border-synthux-red/40 hover:bg-synthux-red/10 transition-colors"
+                title="Record from a microphone or an audio interface, then cut what goes in the pools"
+              >
+                <Mic size={12} /> Record
+              </button>
               {cardEnabled && (
                 <button
                   onClick={() => { player.stop(); region.stop(); sequencer.stop(); setCard({ mode: 'import' }); }}
@@ -3443,6 +3489,14 @@ export const MangleMode: React.FC<MangleModeProps> = ({ onExitToHub, onEnterStud
           </span>
         )}
         confirmLabel={pendingSave?.route === 'library' ? 'Save' : 'Add'}
+      />
+
+      <RecordModal
+        isOpen={recordOpen}
+        onClose={() => setRecordOpen(false)}
+        targets={recordTargets}
+        onCut={saveCut}
+        takenNames={recordTakenNames}
       />
 
       {card && (

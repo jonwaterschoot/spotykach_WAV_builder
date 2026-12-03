@@ -7,8 +7,8 @@ import { usedSources, type MangleRecipe, type RecipeSource } from './recipe.ts';
  * Decided Oct 11: a no-derivatives source blocks every save route.
  */
 
-/** Files from the user's own disk: theirs, so no limits. */
-export const LOCAL_ORIGINS = ['Local file', 'Local Folder'];
+/** Files from the user's own disk, and their recordings (`RECORDED_ORIGIN`): theirs, so no limits. */
+export const LOCAL_ORIGINS = ['Local file', 'Local Folder', 'Recorded'];
 /** The user's own: their disk, or their Spotykach's card (origin 'Spotykach card · Pink 3'). */
 export const isLocalOrigin = (origin: string): boolean => LOCAL_ORIGINS.includes(origin) || origin.startsWith('Spotykach card');
 
