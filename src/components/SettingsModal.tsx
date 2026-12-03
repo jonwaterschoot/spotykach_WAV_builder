@@ -24,7 +24,6 @@ interface SettingsModalProps {
     isOpen: boolean;
     onClose: () => void;
     onResetApp: () => void;
-    onResetEmptySlotBrowserPreference: () => void;
     visualFilters: VisualFilters;
     onUpdateVisualFilters: (filters: VisualFilters) => void;
     onSaveVisualSettings: () => void;
@@ -215,7 +214,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     isOpen,
     onClose,
     onResetApp,
-    onResetEmptySlotBrowserPreference,
     visualFilters,
     onUpdateVisualFilters,
     onSaveVisualSettings,
@@ -1121,22 +1119,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </>)}
 
                     {activeTab === 'system' && (<>
-                    <div className="space-y-3">
-                        <h3 className="text-[10px] font-bold text-amber-500/80 uppercase tracking-widest flex items-center gap-2">
-                            <Settings size={12} /> Browser Preferences
-                        </h3>
-                        <button
-                            onClick={onResetEmptySlotBrowserPreference}
-                            className="w-full py-2 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 text-amber-300 rounded-lg flex items-center justify-center gap-2 transition-colors text-xs font-bold"
-                        >
-                            <RefreshCw size={12} /> Reset Empty Slot Browser Choice
-                        </button>
-                        <Explainer
-                            short="Clears the saved choice for empty tape slots."
-                            more="The next empty slot you fill will ask again whether to use the app’s own Sample Browser or your operating system’s file picker, instead of going straight to whichever one you told it to remember."
-                        />
-                    </div>
-
                     <UsbTransferSetting Explainer={Explainer} />
 
                     {/* Danger zone. The reset used to sit inside a `flex items-center

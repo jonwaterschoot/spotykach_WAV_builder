@@ -1,19 +1,17 @@
-import { useState } from 'react';
 import { X, FolderOpen, HardDrive, Dices, Mic } from 'lucide-react';
 
+/** Every empty slot asks: each way to fill it is as good as the others. */
 interface BrowserChoiceModalProps {
     isOpen: boolean;
     onClose: () => void;
-    onChoice: (choice: 'os' | 'sample-browser', remember: boolean) => void;
-    /** The smaller third way: make a sound for the slot in the Sample Mangler. Never remembered. */
+    onChoice: (choice: 'os' | 'sample-browser') => void;
+    /** The smaller third way: make a sound for the slot in the Sample Mangler. */
     onMangler?: () => void;
-    /** And record one from a microphone or an interface. Never remembered. */
+    /** And record one from a microphone, an interface, a tab or the screen. */
     onRecord?: () => void;
 }
 
 const BrowserChoiceModal = ({ isOpen, onClose, onChoice, onMangler, onRecord }: BrowserChoiceModalProps) => {
-    const [remember, setRemember] = useState(false);
-
     if (!isOpen) return null;
 
     return (
@@ -31,9 +29,9 @@ const BrowserChoiceModal = ({ isOpen, onClose, onChoice, onMangler, onRecord }: 
                     How would you like to assign an audio file to this slot?
                 </p>
 
-                <div className="flex flex-col gap-3 mb-6">
+                <div className="flex flex-col gap-3">
                     <button
-                        onClick={() => onChoice('sample-browser', remember)}
+                        onClick={() => onChoice('sample-browser')}
                         className="flex flex-col items-center justify-center gap-2 p-4 rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700 hover:border-synthux-orange hover:text-synthux-orange transition-all"
                     >
                         <FolderOpen size={32} />
@@ -44,7 +42,7 @@ const BrowserChoiceModal = ({ isOpen, onClose, onChoice, onMangler, onRecord }: 
                     </button>
 
                     <button
-                        onClick={() => onChoice('os', remember)}
+                        onClick={() => onChoice('os')}
                         className="flex flex-col items-center justify-center gap-2 p-4 rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700 hover:border-synthux-blue hover:text-synthux-blue transition-all"
                     >
                         <HardDrive size={32} />
@@ -81,19 +79,6 @@ const BrowserChoiceModal = ({ isOpen, onClose, onChoice, onMangler, onRecord }: 
                             )}
                         </div>
                     )}
-                </div>
-
-                <div className="flex items-center gap-2 px-2">
-                    <input
-                        type="checkbox"
-                        id="remember-choice"
-                        checked={remember}
-                        onChange={(e) => setRemember(e.target.checked)}
-                        className="rounded border-gray-600 bg-gray-800 text-synthux-orange focus:ring-synthux-orange focus:ring-offset-gray-900"
-                    />
-                    <label htmlFor="remember-choice" className="text-sm text-gray-400 cursor-pointer">
-                        Remember this choice (can be changed in Settings)
-                    </label>
                 </div>
             </div>
         </div>

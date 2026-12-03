@@ -36,7 +36,6 @@ interface LibraryManagerProps {
     onDeleteLibraryFile?: (id: string) => Promise<void>;
     initialTab?: 'upload' | 'project' | 'manage' | 'settings';
     initialHighlightFileId?: string | null;
-    onResetBrowserPreference?: () => void;
     onOpenLibrarySync?: () => void;
     onDownloadZip?: () => void;
     /** Opens the Record window for a recording saved into the library. Absent: no button on the Upload tab. */
@@ -148,7 +147,7 @@ export const LibraryManager = ({
     isOpen, onClose, userLibrary, setUserLibrary, projectFiles, 
     projectName, workHandle, missingLibraryFiles, onSmartScan, 
     onRefreshLibrary, onDeleteLibraryFile, initialTab = 'upload', 
-    initialHighlightFileId, onResetBrowserPreference,
+    initialHighlightFileId,
     onOpenLibrarySync, onDownloadZip, onRecord
 }: LibraryManagerProps) => {
     const [activeTab, setActiveTab] = useState<'upload' | 'project' | 'manage' | 'settings'>(initialTab);
@@ -1847,19 +1846,6 @@ export const LibraryManager = ({
                                                 <Upload size={14} className="rotate-180" /> Download ZIP
                                             </button>
                                         </div>
-                                    </div>
-
-                                    <div className="flex items-center justify-between bg-black/20 p-4 rounded-xl border border-gray-800/50">
-                                        <div className="space-y-1">
-                                            <h4 className="text-white font-bold text-sm">Browser Choice Preference</h4>
-                                            <p className="text-xs text-gray-400">Reset the saved choice between OS Browser and App Sample Browser.</p>
-                                        </div>
-                                        <button
-                                            onClick={onResetBrowserPreference}
-                                            className="px-4 py-2 bg-gray-800 hover:bg-red-500/20 border border-gray-700 hover:border-red-500/50 text-gray-300 hover:text-red-400 rounded-lg text-xs font-bold transition-all flex items-center gap-2 group"
-                                        >
-                                            <RotateCcw size={14} className="group-hover:rotate-180 transition-transform duration-500" /> Reset Preference
-                                        </button>
                                     </div>
 
                                     {/* Local Folders Management */}

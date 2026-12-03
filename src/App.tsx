@@ -3874,16 +3874,8 @@ function App({ onExitToHub }: AppProps) {
     if (slot && slot.fileId) {
       setActiveSlotId(id);
     } else {
-      // Empty slot -> Check preference 
       setTargetSlotForUpload(id);
-      const pref = appStorage.getItem('spotykach_emptySlotPreferredBrowser');
-      if (pref === 'os') {
-        singleFileInputRef.current?.click();
-      } else if (pref === 'sample-browser') {
-        setShowSampleBrowser(true);
-      } else {
-        setShowBrowserChoiceModal(true);
-      }
+      setShowBrowserChoiceModal(true);
     }
   };
 
@@ -4512,15 +4504,7 @@ function App({ onExitToHub }: AppProps) {
     } else {
       // 3b. Open Upload
       setTargetSlotForUpload(slotId);
-
-      const pref = appStorage.getItem('spotykach_emptySlotPreferredBrowser');
-      if (pref === 'os') {
-        singleFileInputRef.current?.click();
-      } else if (pref === 'sample-browser') {
-        setShowSampleBrowser(true);
-      } else {
-        setShowBrowserChoiceModal(true);
-      }
+      setShowBrowserChoiceModal(true);
     }
   };
 
@@ -4990,10 +4974,6 @@ function App({ onExitToHub }: AppProps) {
     return `${color} tape, slot ${slotId}`;
   };
 
-  const handleResetEmptySlotBrowserPreference = () => {
-    appStorage.removeItem('spotykach_emptySlotPreferredBrowser');
-    showToast('Empty slot browser preference reset', 'success');
-  };
   const handleOpenSyncModal = async (
     mode: 'push' | 'import' = 'push',
     /** Another project than the open one (just created), and the preset to start on. */
@@ -6011,11 +5991,8 @@ function App({ onExitToHub }: AppProps) {
                 setShowBrowserChoiceModal(false);
                 setTargetSlotForUpload(null);
               }}
-              onChoice={(choice, remember) => {
+              onChoice={(choice) => {
                 setShowBrowserChoiceModal(false);
-                if (remember) {
-                  appStorage.setItem('spotykach_emptySlotPreferredBrowser', choice);
-                }
                 if (choice === 'os') {
                   singleFileInputRef.current?.click();
                 } else {
@@ -6063,7 +6040,6 @@ function App({ onExitToHub }: AppProps) {
               onResetApp={handleReset}
               onCleanupProject={handleCleanupProject}
               currentProjectName={currentProjectName}
-              onResetEmptySlotBrowserPreference={handleResetEmptySlotBrowserPreference}
               visualFilters={visualFilters}
               onUpdateVisualFilters={setVisualFilters}
               onSaveVisualSettings={handleSaveVisualSettings}
@@ -6422,7 +6398,6 @@ function App({ onExitToHub }: AppProps) {
                 onDownloadZip={handleDownloadLibraryZip}
                 initialTab={libraryManagerInitialTab}
                 initialHighlightFileId={libraryManagerHighlightFileId}
-                onResetBrowserPreference={handleResetEmptySlotBrowserPreference}
                 onRecord={() => openRecorder({ kind: 'library' })}
               />
             </Suspense>
