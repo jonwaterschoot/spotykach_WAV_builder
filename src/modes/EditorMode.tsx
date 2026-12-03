@@ -1,5 +1,5 @@
-import React, { Suspense, useCallback, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, Download, HardDrive, Library, Loader, Music, Upload, Usb } from 'lucide-react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, Download, HardDrive, Library, Loader, Mic, Music, Upload, Usb } from 'lucide-react';
 import { audioEngine } from '../lib/audio/audioEngine';
 import { readWavHeaderInfo } from '../lib/audio/wavHeader';
 import { usbTransferSupported, useUsbTransferEnabled } from '../lib/usb/flag';
@@ -9,6 +9,9 @@ import { useEscapeLayer } from '../shell/escapeStack';
 import { useToasts } from '../shell/useToasts';
 import { Toast } from '../components/Toast';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { RecordModal, type RecordedCut, type RecordTarget } from '../components/record/RecordModal';
+import { ReplaceNotice } from '../components/record/ReplaceNotice';
+import { RECORDED_ORIGIN, addCutToBrowsePoolStore, looseFromCut } from '../components/record/recordedFile';
 import { loadBrowsePoolFromDB, saveBrowsePoolToDB } from '../utils/persistence';
 import type { BrowsePoolEntry } from '../utils/persistence';
 import type { AudioVersion, FileRecord, WavMetadata } from '../types';
@@ -141,7 +144,20 @@ interface LooseFileEditorProps {
   destination?: string;
   /** Opened from the Sample Mangler: the editor's own Mangler tool is left out. */
   noMangler?: boolean;
+  /**
+   * Offers Replace with recording. `onReplace` runs once the Record window has
+   * closed: the host puts the cut in this file's place and remounts the editor on
+   * it. With `keep`, a host pool (`onEdited`) keeps the old file; without one, the
+   * editor has already put it in the temporary pool.
+   */
+  recording?: {
+    onReplace: (cut: RecordedCut, keep: boolean) => void;
+    /** File names the cut must not take, such as the pool's. */
+    takenNames?: readonly string[];
+  };
 }
+
+const REPLACE_TARGETS: RecordTarget[] = [{ id: 'replace', label: 'Replace this file', primary: true }];
 
 /**
  * The editor on one loose file — Phase 6, steps 1–3.
@@ -157,7 +173,7 @@ interface LooseFileEditorProps {
  * every step is kept while the editor lives, `collapseFileVersions` runs at the
  * project exit, and the pool receives one blob against the original it already holds.
  */
-export const LooseFileEditor: React.FC<LooseFileEditorProps> = ({ file, onClose, onEdited, subtitle, onEnterBrowse, commitLabels, destination = 'the temporary pool', noMangler = false }) => {
+export const LooseFileEditor: React.FC<LooseFileEditorProps> = ({ file, onClose, onEdited, subtitle, onEnterBrowse, commitLabels, destination = 'the temporary pool', noMangler = false, recording }) => {
   const [record, setRecord] = useState<FileRecord>(() => recordFromLooseFile(file));
   const [isDirty, setIsDirty] = useState(false);
   const [hasEdited, setHasEdited] = useState(false);
@@ -176,6 +192,10 @@ export const LooseFileEditor: React.FC<LooseFileEditorProps> = ({ file, onClose,
   const [pooledId, setPooledId] = useState<string | null>(null);
   /** The committed version on its way to the card, while the card dialog is open. */
   const [cardItem, setCardItem] = useState<CardItem | null>(null);
+  const [replaceOpen, setReplaceOpen] = useState(false);
+  const [keepReplaced, setKeepReplaced] = useState(true);
+  /** The cut that replaces this file, handed to the host when the Record window closes. */
+  const replacement = useRef<{ cut: RecordedCut; keep: boolean } | null>(null);
 
   const { toasts, showToast, removeToast } = useToasts();
 
@@ -286,40 +306,44 @@ export const LooseFileEditor: React.FC<LooseFileEditorProps> = ({ file, onClose,
    * no permission and still leaves the `app-state` slot locked decision 5 protects
    * untouched.
    */
+  const writeToPool = useCallback(async () => {
+    const saved = collapseFileVersions(record);
+    const original = saved.versions[0];
+    const current = saved.versions.find(v => v.id === saved.currentVersionId) ?? original;
+
+    const id = pooledId ?? newId();
+    const entry: BrowsePoolEntry = {
+      id,
+      name: saved.name,
+      fileName: saved.originalName,
+      duration: current.duration || 0,
+      originalDuration: original.duration || 0,
+      origin: saved.origin,
+      license: saved.license,
+      sourceSamplePath: saved.sourceSamplePath,
+      edited: current.id !== original.id,
+      original: original.blob!,
+      current: current.blob!,
+    };
+
+    // Read-modify-write against the store rather than against anything held here:
+    // Browse may have been in the middle of its own session before this mode opened.
+    const entries = await loadBrowsePoolFromDB();
+    const existing = entries.findIndex(e => e.id === id);
+    await saveBrowsePoolToDB(
+      existing >= 0
+        ? entries.map((e, i) => (i === existing ? entry : e))
+        : [...entries, entry]
+    );
+
+    setPooledId(id);
+    setHasEdited(false); // The applied work is in the pool now, so closing loses nothing.
+  }, [record, pooledId]);
+
   const addToPool = useCallback(async () => {
     setBusy('Adding to the pool…');
     try {
-      const saved = collapseFileVersions(record);
-      const original = saved.versions[0];
-      const current = saved.versions.find(v => v.id === saved.currentVersionId) ?? original;
-
-      const id = pooledId ?? newId();
-      const entry: BrowsePoolEntry = {
-        id,
-        name: saved.name,
-        fileName: saved.originalName,
-        duration: current.duration || 0,
-        originalDuration: original.duration || 0,
-        origin: saved.origin,
-        license: saved.license,
-        sourceSamplePath: saved.sourceSamplePath,
-        edited: current.id !== original.id,
-        original: original.blob!,
-        current: current.blob!,
-      };
-
-      // Read-modify-write against the store rather than against anything held here:
-      // Browse may have been in the middle of its own session before this mode opened.
-      const entries = await loadBrowsePoolFromDB();
-      const existing = entries.findIndex(e => e.id === id);
-      await saveBrowsePoolToDB(
-        existing >= 0
-          ? entries.map((e, i) => (i === existing ? entry : e))
-          : [...entries, entry]
-      );
-
-      setPooledId(id);
-      setHasEdited(false); // The applied work is in the pool now, so closing loses nothing.
+      await writeToPool();
       setPooledPrompt(true);
     } catch (e) {
       console.error(e);
@@ -327,7 +351,30 @@ export const LooseFileEditor: React.FC<LooseFileEditorProps> = ({ file, onClose,
     } finally {
       setBusy(null);
     }
-  }, [record, pooledId, showToast]);
+  }, [writeToPool, showToast]);
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // Replace with recording
+  // ──────────────────────────────────────────────────────────────────────────
+
+  /** Already in the temporary pool by its own button: replacing updates that entry. */
+  const pooledAlready = !onEdited && pooledId !== null;
+
+  const keepCut = useCallback(async (_target: string, cut: RecordedCut) => {
+    const keep = pooledAlready || keepReplaced;
+    // Without a host pool this editor is the file's only copy: it goes to the pool
+    // now, so a failed write shows in the window and the take is still there.
+    if (keep && !onEdited) await writeToPool();
+    replacement.current = { cut, keep };
+    return 'the editor';
+  }, [pooledAlready, keepReplaced, onEdited, writeToPool]);
+
+  const closeReplace = useCallback(() => {
+    setReplaceOpen(false);
+    const done = replacement.current;
+    replacement.current = null;
+    if (done) recording?.onReplace(done.cut, done.keep);
+  }, [recording]);
 
   /**
    * The exits, and which of them is the obvious next click.
@@ -418,9 +465,32 @@ export const LooseFileEditor: React.FC<LooseFileEditorProps> = ({ file, onClose,
             onSave={handleSave}
             onClose={requestClose}
             showToast={showToast}
+            isCovered={replaceOpen}
+            onReplaceWithRecording={recording ? () => { setKeepReplaced(true); setReplaceOpen(true); } : undefined}
           />
         </Suspense>
       </div>
+
+      <RecordModal
+        isOpen={replaceOpen}
+        onClose={closeReplace}
+        targets={REPLACE_TARGETS}
+        onCut={keepCut}
+        // The file being replaced keeps its name, in the pool or on the way to it.
+        takenNames={[...(recording?.takenNames ?? []), `${record.name}.wav`]}
+        banner={
+          <ReplaceNotice
+            action="Replace this file"
+            fileName={record.name}
+            pool="the temporary pool"
+            scope={onEdited ? 'the temporary pool' : undefined}
+            stays={pooledAlready ? `${record.name} stays in the temporary pool, where you added it.` : undefined}
+            editsLost={isDirty}
+            keep={keepReplaced}
+            onKeepChange={setKeepReplaced}
+          />
+        }
+      />
 
       {busy && (
         <div className="fixed inset-0 z-[120] bg-black/70 flex items-center justify-center">
@@ -484,6 +554,11 @@ export const LooseFileEditor: React.FC<LooseFileEditorProps> = ({ file, onClose,
 // The `#/editor` route: pick a file off the disk, edit it, download or pool it.
 // ────────────────────────────────────────────────────────────────────────────
 
+const RECORD_TARGETS: RecordTarget[] = [
+  { id: 'editor', label: 'Open in the editor', primary: true },
+  { id: 'pool', label: 'Add to the temporary pool', keepsOpen: true },
+];
+
 interface EditorModeProps {
   onExitToHub: () => void;
   onEnterBrowse?: () => void;
@@ -503,6 +578,13 @@ export const EditorMode: React.FC<EditorModeProps> = ({ onExitToHub, onEnterBrow
   const [error, setError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [cardOpen, setCardOpen] = useState(false);
+  /** Bumped when a recording replaces the file, so the editor starts over on it. */
+  const [fileKey, setFileKey] = useState(0);
+  const [recordOpen, setRecordOpen] = useState(false);
+  /** The temporary pool's file names, read when the Record window opens. */
+  const [poolNames, setPoolNames] = useState<string[]>([]);
+  /** The cut to open, once the Record window has closed. */
+  const cutToOpen = useRef<RecordedCut | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const usbOn = useUsbTransferEnabled() && usbTransferSupported();
   const canReachCard = usbOn || canPickFolder();
@@ -539,7 +621,44 @@ export const EditorMode: React.FC<EditorModeProps> = ({ onExitToHub, onEnterBrow
     });
   }, [open]);
 
-  useEscapeLayer(!file && !cardOpen, () => {
+  // Read when a file opens or closes, and as the Record window opens: a replaced
+  // file may have gone to the pool in between.
+  const readPoolNames = useCallback(() => {
+    loadBrowsePoolFromDB()
+      .then(entries => setPoolNames(entries.map(e => e.fileName ?? `${e.name}.wav`)))
+      .catch(e => console.warn('Could not read the temporary pool', e));
+  }, []);
+  useEffect(readPoolNames, [file, readPoolNames]);
+
+  const openRecorder = useCallback(() => {
+    readPoolNames();
+    setRecordOpen(true);
+  }, [readPoolNames]);
+
+  const saveCut = useCallback(async (target: string, cut: RecordedCut) => {
+    if (target === 'pool') {
+      await addCutToBrowsePoolStore(cut);
+      setPoolNames(names => [...names, cut.name]);
+      return 'the temporary pool';
+    }
+    cutToOpen.current = cut;
+    return 'the editor';
+  }, []);
+
+  const closeRecorder = useCallback(() => {
+    setRecordOpen(false);
+    const cut = cutToOpen.current;
+    cutToOpen.current = null;
+    if (cut) setFile(looseFromCut(cut));
+  }, []);
+
+  /** A slot opened from the card keeps its slot, so Send offers it first. */
+  const replaceWithCut = useCallback((cut: RecordedCut) => {
+    setFile(prev => ({ ...looseFromCut(cut), cardSlot: prev?.cardSlot }));
+    setFileKey(k => k + 1);
+  }, []);
+
+  useEscapeLayer(!file && !cardOpen && !recordOpen, () => {
     onExitToHub();
     return true;
   });
@@ -547,12 +666,16 @@ export const EditorMode: React.FC<EditorModeProps> = ({ onExitToHub, onEnterBrow
   if (file) {
     return (
       <LooseFileEditor
+        key={fileKey}
         file={file}
-        subtitle={file.cardSlot
-          ? `Editing ${file.name}, from ${file.cardSlot.tape} ${file.cardSlot.slot} on the Spotykach. The card keeps its copy until you send this back.`
-          : `Editing ${file.name}. Nothing is written to your drive until you download it.`}
+        subtitle={!file.cardSlot
+          ? `Editing ${file.name}. Nothing is written to your drive until you download it.`
+          : file.origin === RECORDED_ORIGIN
+            ? `Editing ${file.name}, recorded for ${file.cardSlot.tape} ${file.cardSlot.slot} on the Spotykach. The card keeps its old file until you send this one.`
+            : `Editing ${file.name}, from ${file.cardSlot.tape} ${file.cardSlot.slot} on the Spotykach. The card keeps its copy until you send this back.`}
         onClose={() => setFile(null)}
         onEnterBrowse={onEnterBrowse}
+        recording={{ onReplace: replaceWithCut, takenNames: poolNames }}
       />
     );
   }
@@ -621,16 +744,27 @@ export const EditorMode: React.FC<EditorModeProps> = ({ onExitToHub, onEnterBrow
             )}
           </label>
 
-          {canReachCard && (
+          <div className="mt-3 flex flex-col sm:flex-row gap-2">
+            {canReachCard && (
+              <button
+                onClick={() => setCardOpen(true)}
+                disabled={loading}
+                className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-synthux-orange/40
+                  bg-synthux-orange/10 text-synthux-orange text-sm font-bold hover:bg-synthux-orange/20 transition-colors disabled:opacity-40"
+              >
+                {usbOn ? <Usb size={15} /> : <HardDrive size={15} />} Open a slot from the Spotykach
+              </button>
+            )}
             <button
-              onClick={() => setCardOpen(true)}
+              onClick={openRecorder}
               disabled={loading}
-              className="mt-3 w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-synthux-orange/40
-                bg-synthux-orange/10 text-synthux-orange text-sm font-bold hover:bg-synthux-orange/20 transition-colors disabled:opacity-40"
+              className={`flex-1 ${canReachCard ? 'sm:flex-none sm:px-6' : ''} flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-synthux-red/40
+                bg-synthux-red/10 text-synthux-red text-sm font-bold hover:bg-synthux-red/20 transition-colors disabled:opacity-40`}
+              title="Record from a microphone or an audio interface, then cut what you want to edit"
             >
-              {usbOn ? <Usb size={15} /> : <HardDrive size={15} />} Open a slot from the Spotykach
+              <Mic size={15} /> Record audio
             </button>
-          )}
+          </div>
 
           {error && (
             <p className="mt-4 text-xs text-red-400 text-center">{error}</p>
@@ -655,6 +789,14 @@ export const EditorMode: React.FC<EditorModeProps> = ({ onExitToHub, onEnterBrow
           />
         </Suspense>
       )}
+
+      <RecordModal
+        isOpen={recordOpen}
+        onClose={closeRecorder}
+        targets={RECORD_TARGETS}
+        onCut={saveCut}
+        takenNames={poolNames}
+      />
     </div>
   );
 };
