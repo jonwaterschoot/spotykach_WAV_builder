@@ -71,7 +71,7 @@ onCut(target: RecordTarget['id'], cut: RecordedCut): Promise<string | void>
 
 ### State A: Ready / Recording
 
-- Source selector (`Input device`, plus `Tab / Desktop Audio` on Chromium desktop). It comes with step 6: until then there is one source and no selector.
+- Source selector (`Audio input`, plus `Tab or screen` on Chromium on a computer), from step 6.
 - Device dropdown, channel mode, live input meter with clip lights (active before Record so levels can be checked), and the optional monitor toggle.
 - Record / Stop button (Space or R).
 - Live waveform with elapsed time and the 42 s line.
@@ -234,7 +234,7 @@ One step branch each, click-tested before the next.
    - In the Mangler each part becomes its own source and slice. The Mangler's own hits dialog on a source keeps one source with many slices.
    - Snap to bars fits the length, not the position: the start stays where it is put, and a dragged handle lands whole bars of 4/4 from the other one. The BPM is typed, not detected, and isn't kept between windows.
 
-   **Part markers done on `feature/record-part-markers`** (`6dcf3c2`), stacked on step 5. Not click-tested. Checked in headless Chrome with the fake microphone: M twice while playing split the take at both points, a dragged marker kept its part unticked, double-clicks added and removed markers, a part's × joined it to the one before, Custom came back after At sounds, a marker dragged at 240 BPM landed on a bar, and the top strip still moved the selection's start where a marker sat on it. How it works:
+   **Part markers done on `feature/record-part-markers`** (`6dcf3c2`), stacked on step 5. Tested Dec 3: all works. Checked in headless Chrome with the fake microphone: M twice while playing split the take at both points, a dragged marker kept its part unticked, double-clicks added and removed markers, a part's × joined it to the one before, Custom came back after At sounds, a marker dragged at 240 BPM landed on a bar, and the top strip still moved the selection's start where a marker sat on it. How it works:
    - Custom is a third way to split, next to At sounds and Equal. Any marker edit turns the split Custom, and Custom keeps those markers while the other two are looked at. Splitting the selection again in Custom keeps the markers inside it.
    - Drag a marker to move it, double-click to add or remove one, as in the editor's slicer. M while playing marks the playhead, and with no parts shown it splits the selection there.
    - The first marker can't be removed: it is where the parts begin. Untick a part to leave it out; unticking the last stands in for an end marker.
@@ -243,7 +243,22 @@ One step branch each, click-tested before the next.
    - A marker moved or added by hand is off a zero crossing, so de-click fades its part at both ends.
    - A double-click on the waveform also plays from there, as every click does.
 6. **Tab / Desktop Audio**
-   - [ ] `getDisplayMedia` source on Chromium desktop, with OS hints confirmed against current Chrome release notes.
+   - [x] `getDisplayMedia` source on Chromium desktop, with OS hints confirmed against current Chrome release notes.
+
+   **Done on `feature/record-tab-audio`** (`df70f8f`), stacked on the part markers. Not click-tested. Checked in headless Chrome, whose fake picker shares the whole screen with a test tone: the share's audio filled a take, R with no share open asked first and then recorded, Record new take waited for a new share, a share without audio and a cancelled picker gave their messages, a share ended mid-take kept the take, and a window opened on a remembered Tab or screen didn't open the picker. A real tab share can't run headless.
+
+   What Chrome's pages say, read Dec 3, 2026:
+   - The [screen sharing controls](https://developer.chrome.com/docs/web-platform/screen-sharing-controls) page confirms `systemAudio` (Chrome 105, default `include`), `selfBrowserSurface` and `surfaceSwitching` (107), and `monitorTypeSurfaces` (119). The [Chrome 141 notes](https://developer.chrome.com/release-notes/141) add `windowAudio`. Neither gives a list by OS.
+   - Tab audio on every desktop OS and whole-screen audio on Windows and ChromeOS is long-standing behaviour. A [third-party test](https://blog.addpipe.com/getdisplaymedia-allows-capturing-the-screen-with-system-sounds-on-chrome-on-macos/) (Feb 2026) found whole-screen audio on a Mac from Chrome 141 with macOS 14.2; no Chrome note confirms it, so the tip says "on a Mac only with recent Chrome and macOS", without numbers. Nothing says Linux gets system audio, and the tip says it doesn't.
+
+   How it works:
+   - The Source choice shows on Chromium on a computer (`getDisplayMedia` and `navigator.userAgentData`, which only Chromium has), not in phone mode. It is remembered.
+   - Choosing Tab or screen opens Chrome's picker at once, from that click. A window opened on it waits for Choose what to share or Record. After a take the share ends, as a microphone closes, and the next take asks again.
+   - The video track stops at once; Chrome's sharing bar stays up while the audio runs. A share with no audio track is refused with what to tick, worded for a tab or a screen.
+   - This app's tab isn't offered (`selfBrowserSurface: 'exclude'`), so its playback can't end up in a take. Chrome's Share this tab instead is off (`surfaceSwitching: 'exclude'`): with the video track stopped it is untested, and Share something else does the same.
+   - `windowAudio` isn't set. Its values differ between Chrome's notes and other references, and a value Chrome doesn't know would make the call throw.
+   - No Monitor for a share: the tab or system plays out loud as usual (`suppressLocalAudioPlayback: false`). Channels work as for an input, remembered for shares.
+   - Only `ended` (a closed tab, Stop sharing) stops a take from a share. A muted share track records silence, where a muted microphone stops the take.
 7. **`User_Library/` subfolders** (independent of recording)
    - [ ] Recursive library support (section 4, phase 2) and `User_Library/Recordings/` as the default for recordings.
 8. **Optional extras**

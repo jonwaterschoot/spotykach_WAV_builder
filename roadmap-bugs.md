@@ -26,15 +26,16 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
   - [x] Steps 1 to 3, the window and Studio: done on `feature/record-window`, `feature/record-studio` and `feature/record-editor-library`. Tested Dec 3: works as intended, and Replace with recording stays in the editor's header.
   - [x] Step 4, Edit One File, Browse and the Sample Mangler: done on `feature/record-standalone`. Tested Dec 3: works as intended, Browse's pool header included. Phones not tried, none at hand; a narrow browser window looks right.
   - [x] Step 5, Split into parts and Snap to bars: done on `feature/record-faster-cutting`. Tested Dec 3: works as intended.
-  - [ ] Part markers by hand: done on `feature/record-part-markers` (stacked on step 5), not click-tested. Click-test in Chrome, after Split into parts:
-    - drag a marker: the split turns Custom, an unticked part stays unticked, and a marker stops at its neighbours and short of the end
-    - double-click the waveform adds a marker, double-click a marker removes it; a part's × joins it with the one before; the first marker stays
-    - M while playing marks the playhead, with or without parts shown
-    - At sounds or Equal, then Custom again: the markers you set come back
-    - at a BPM, a dragged or added marker lands on a bar line
-    - where a marker sits on the selection's start or end, the handle still drags from the top strip
-    - Split the selection again in Custom keeps the markers inside the new selection
-    - saving gives one file per ticked part, as before
+  - [x] Part markers by hand: done on `feature/record-part-markers`. Tested Dec 3: all works.
+  - [ ] Step 6, Tab or screen: done on `feature/record-tab-audio` (stacked on the part markers), not click-tested. Click-test in Chrome on Windows:
+    - the Record window shows Source: Audio input and Tab or screen; Tab or screen opens Chrome's picker at once
+    - share a tab playing music: the meter moves, a take records it, and the tab still plays out loud
+    - share the whole screen with system audio ticked: the computer's sound records; with it unticked, the window says the share has no audio
+    - this app's own tab isn't in the picker; cancelling the picker says nothing was shared
+    - Stop sharing in Chrome's bar while recording keeps the take with a notice; while ready, the window asks to share again
+    - Record new take waits for Choose what to share, or R asks and then records
+    - back to Audio input, the interface opens as before; the next window opens on the source used last, without the picker popping up
+    - on a Mac or Linux, if one is at hand: a tab's audio works, and the whole screen's matches the tip
 - [ ] The empty slot's choice without Synth: done on `chore/slot-choice-no-synth` (stacked on step 4, under step 5), not click-tested. Click-test: an empty slot shows Sample Mangler and Record in the bottom row; Sample Mangler opens where the Mangler was left, and a synth take there still offers into the slot.
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
@@ -61,7 +62,7 @@ Details and line references: [docs/optimization-plan.md](docs/optimization-plan.
 ## Ideas
 
 - **Editor:** stereo tools. Auto-save in place of Save, which needs undo and history first. Where a file came from (its pack, an import, a card) in an info block, in the header or above History.
-- **Audio recording:** steps 6 to 8 after the part markers' click-test (tab audio, `User_Library/` subfolders, threshold start), and the phone checks when a phone is at hand. → [recording-plan.md](docs/recording-plan.md)
+- **Audio recording:** steps 7 and 8 after step 6's click-test (`User_Library/` subfolders, threshold start), and the phone checks when a phone is at hand. → [recording-plan.md](docs/recording-plan.md)
 - **SD card:** import only new files. More than one project per card: ask Vlad first, and `'SK'` is hardcoded in 8 files. Project title in `config.txt`: waiting on whether the firmware accepts unknown keys. Prepare (erase) a card.
 - **Backup and projects:** a restore path, a backup reminder, cleanup as presets, remove the library → SD sync button, rename the old mirror states, recent projects and a File menu.
 - **Library:** an intro on the Upload tab.
