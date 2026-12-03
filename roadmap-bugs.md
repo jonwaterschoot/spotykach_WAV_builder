@@ -47,6 +47,7 @@ Details and line references: [docs/optimization-plan.md](docs/optimization-plan.
 ## Ideas
 
 - **Editor:** stereo tools. Auto-save in place of Save, which needs undo and history first. Where a file came from (its pack, an import, a card) in an info block, in the header or above History.
+- **Audio recording:** live capture from mic, audio interface, loopback, or Chromium tab/desktop audio (`getUserMedia` + `getDisplayMedia`) in one shared Record & Cut window with live waveform, multi-cut extraction, and trim-before-save across Studio, Editor, Mangler, and Sample Browser. → [recording-plan.md](docs/recording-plan.md)
 - **SD card:** import only new files. More than one project per card: ask Vlad first, and `'SK'` is hardcoded in 8 files. Project title in `config.txt`: waiting on whether the firmware accepts unknown keys. Prepare (erase) a card.
 - **Backup and projects:** a restore path, a backup reminder, cleanup as presets, remove the library → SD sync button, rename the old mirror states, recent projects and a File menu.
 - **Library:** an intro on the Upload tab.
