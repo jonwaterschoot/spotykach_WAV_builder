@@ -11,7 +11,7 @@ Core rules:
 - **One shared Record & Cut window.** Every entry point opens the same modal component instead of adding miniature recorders to individual toolbars or panels.
 - **Never save an untrimmed raw take by accident.** Recordings stay in RAM inside the Record & Cut window. Users extract one or more cuts from a take, and only the cut audio is encoded and written to a slot, pool, or library.
 - **Never lose a take by accident either.** Closing the window, pressing Escape, leaving the page, or a device dropping out never discards a take with no saved cut without asking (see "Take safety").
-- **Separate modules.** The capture engine and modal live under `src/lib/audio/` and `src/components/record/`, not in `App.tsx`. Reuse `sanitizeName` (`src/utils/newProject.ts`), `useEscapeKey` (`src/shell/escapeStack.ts`), `encodeWAV`, `detectHits`, and `SmartTagInput`.
+- **Separate modules.** The capture engine and modal live under `src/lib/audio/` and `src/components/record/`, not in `App.tsx`. Reuse `sanitizeFileName` and `claimFileName` (`src/utils/fileName.ts`), `useEscapeKey` (`src/shell/escapeStack.ts`), `encodeWAV`, `detectHits`, and `SmartTagInput`.
 - **Don't rebuild the editor.** The Record & Cut window picks ranges and extracts them. Fine trimming, fades, normalizing and slicing stay in `WaveformEditor` and `LooseFileEditor`, where they already exist.
 
 ## 1. Capture engine (`src/lib/audio/`)
@@ -23,7 +23,7 @@ Core rules:
 
 ### Permissions and privacy
 
-- Ask for microphone permission only when the user clicks Record or opens the device list, never when the window opens.
+- Ask for microphone permission only when the user clicks Record or Turn on input, never when the window opens. An input the browser already allows opens with the window, without a prompt, so the meter shows levels before Record.
 - Call `enumerateDevices()` only after permission is granted. Device labels are empty before that, and listing early adds nothing.
 - Store only `deviceId` and the channel mode per device in `appStorage`. No device labels.
 - Show one line in the window: "Audio stays in this browser until you save a cut."
@@ -35,7 +35,7 @@ Core rules:
 - **Inputs 3 and up:** Chrome generally exposes only the first two channels of a multi-channel interface. The help text says so: route the source to inputs 1/2 or use the interface's loopback/mix channel.
 - **Lossless PCM via `AudioWorklet`:** `audioContext.createMediaStreamSource(stream)` feeds a small `AudioWorkletProcessor` that posts raw float32 chunks. No `MediaRecorder`, which encodes lossy Opus or AAC.
 - **Sample rate:** The `AudioContext` runs at the device's rate (often 44.1 kHz on phones and some interfaces). Each cut is resampled to 48 kHz with `audioProcessor.resample` and encoded with `encodeWAV` (stereo 32-bit float), like every other file in the app. Phones use the same output format.
-- **Phone memory:** In phone mode (`loadPhoneMode()`), the mono channel modes keep only one channel in RAM. The saved cut is still stereo 32-bit float via `encodeWAV`.
+- **Mono in RAM:** the mono channel modes keep one channel in RAM, on every device. The saved cut is still stereo 32-bit float via `encodeWAV`.
 - **Clip indicator:** A peak-hold clip light per channel that stays lit until clicked. The browser can't set the hardware input gain, so the user has to see when they clipped.
 - **Feedback prevention:** Never connect the captured stream to `audioContext.destination` by default. Opt-in monitor toggle for `getUserMedia()` inputs only, off for `getDisplayMedia()`. Monitoring through the browser adds latency; the help text points to the interface's direct monitoring instead.
 
@@ -62,16 +62,16 @@ All recording happens in one modal (`src/components/record/RecordModal.tsx`) wit
 The modal knows nothing about slots, pools or libraries. The screen that opens it passes a list of save targets, and the modal calls back with each cut:
 
 ```ts
-interface RecordTarget { id: string; label: string; primary?: boolean; keepsOpen?: boolean }
+interface RecordTarget { id: string; label: string; primary?: boolean; keepsOpen?: boolean; disabledReason?: string; slot?: boolean }
 interface RecordedCut { buffer: AudioBuffer; name: string; tags: string[] }
-onCut(target: RecordTarget['id'], cut: RecordedCut): Promise<void>
+onCut(target: RecordTarget['id'], cut: RecordedCut): Promise<string | void>
 ```
 
-`buffer` is already 48 kHz. The host encodes it, makes the `FileRecord`, and decides where it goes. That keeps the per-screen wiring to one callback and a target list.
+`buffer` is already 48 kHz stereo. `onCut` may return where the cut went ("Blue tape, slot 4") for the window's list of saved cuts. `slot` marks a Spotykach slot, for the 42 s warning. The host encodes it, makes the `FileRecord`, and decides where it goes. That keeps the per-screen wiring to one callback and a target list.
 
 ### State A: Ready / Recording
 
-- Source selector (`Input device`, plus `Tab / Desktop Audio` on Chromium desktop).
+- Source selector (`Input device`, plus `Tab / Desktop Audio` on Chromium desktop). It comes with step 6: until then there is one source and no selector.
 - Device dropdown, channel mode, live input meter with clip lights (active before Record so levels can be checked), and the optional monitor toggle.
 - Record / Stop button (Space or R).
 - Live waveform with elapsed time and the 42 s line.
@@ -101,7 +101,7 @@ onCut(target: RecordTarget['id'], cut: RecordedCut): Promise<void>
 | **Browse Samples** (`BrowseMode.tsx`) | `Record` button in the temporary pool header | Add to Browse Pool | Save to User Library (`pendingDiskWrite: true`) |
 | **Sample Mangler** (`MangleMode.tsx`) | `Record` button in the `Sources` station next to local files and packs | Add to Sources | Add to Slices; Save to User Library |
 
-"Assign to next empty slot" fills empty slots in order on the current Spotykach preset and keeps the window open. One long resampling take can fill several slots without reopening the window. When no slot is empty, the target is disabled with the reason as its tooltip.
+"Assign to next empty slot" fills empty slots in order on the tape the window came from, starting at its slot and wrapping, and keeps the window open. One long resampling take can fill several slots without reopening the window. When no slot is empty, the target is disabled with the reason as its tooltip.
 
 ### Rollout order
 
@@ -171,10 +171,23 @@ Required changes:
 One step branch each, click-tested before the next.
 
 1. **Capture engine and window**
-   - [ ] `src/lib/audio/recorderWorklet.ts` and `src/lib/audio/audioRecorder.ts`: `getUserMedia`, device list after permission, channel mode, DSP-off constraints, peak stream, chunked take, range copy, resample to 48 kHz.
-   - [ ] `src/components/record/RecordModal.tsx`: target/`onCut` contract, device picker, meter with clip lights, live waveform with 42 s line, Cut view with handles and audition, de-click toggle, unique naming, RAM cap, take safety (close guard, `beforeunload`, track `ended`, wake lock).
+   - [x] `src/lib/audio/recorderWorklet.ts` and `src/lib/audio/audioRecorder.ts`: `getUserMedia`, device list after permission, channel mode, DSP-off constraints, peak stream, chunked take, range copy, resample to 48 kHz.
+   - [x] `src/components/record/RecordModal.tsx`: target/`onCut` contract, device picker, meter with clip lights, live waveform with 42 s line, Cut view with handles and audition, de-click toggle, unique naming, RAM cap, take safety (close guard, `beforeunload`, track `ended`, wake lock).
+
+   **Done on `feature/record-window`** (`ff77ef0`, `3256f74`, `b155dcb`, `ea6018f`), stacked on `docs/recording-plan`. Not click-tested: the window has no entry point until step 2, so both are click-tested together. Checked in headless Chrome with its fake microphone: record, stop, select, audition, 48 kHz cuts, unique names, the close guard and the length cap. Where it went past or short of the step:
+   - [`takePlayer.ts`](../src/lib/audio/takePlayer.ts) plays a range 4 s at a time, each segment starting on the sample, so a long take is never copied whole for audition.
+   - There was no `sanitizeName`. The Library Manager's file name sanitizer and the Sample Mangler's "-2, -3" loop moved to [`fileName.ts`](../src/utils/fileName.ts) and recording uses both.
+   - The mono modes keep one channel on every device, not only in phone mode.
+   - An input the browser already allows opens with the window, for the meter.
+   - `ConfirmModal` takes a `layerClass`, so the discard question shows above the window.
+   - `formatSeconds` read 119.6 s as 1:60. Fixed; the Sample Mangler's readouts use it too.
 2. **Studio: empty slot and Project Pool**
-   - [ ] `Record` in `BrowserChoiceModal.tsx` and the `FileBrowser.tsx` pool header, with "Assign to next empty slot", Pool and Library targets.
+   - [x] `Record` in `BrowserChoiceModal.tsx` and the `FileBrowser.tsx` pool header, with "Assign to next empty slot", Pool and Library targets.
+
+   **Done on `feature/record-studio`** (`c4eb03f`, `669d271`), stacked on step 1's branch, not click-tested yet. Where it went past or short of the step:
+   - The pool header's Record is a mic icon: with a label, the header wrapped once the pool had files.
+   - Add to Project Pool keeps the window open too. Only Assign to this slot closes it.
+   - Project files are named like uploads (capitals, no `.wav`); library files keep the cut's file name. A cut's name is unique against both.
 3. **Studio: editor and library**
    - [ ] `Replace with recording` in `WaveformEditor.tsx`, with the replacement banner, "Keep current file in Project Pool", and the new `FileRecord` ID.
    - [ ] `Record` in `SampleBrowser.tsx` (`My Library`) and `LibraryManager.tsx` (Upload tab), with `recorded` + custom tags.
