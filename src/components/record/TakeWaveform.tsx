@@ -27,8 +27,17 @@ interface TakeWaveformProps {
      * one) from the other end, and the bar lines show inside the selection.
      */
     barFrames?: number;
-    /** Ranges marked under the waveform, such as hits: lit when `on`. */
+    /** Ranges marked under the waveform, such as parts: lit when `on`. */
     marks?: readonly { start: number; end: number; on: boolean }[];
+    /**
+     * Lines across the waveform, in frames, sorted. With the handlers they can
+     * be dragged, double-clicked away, or added by a double-click elsewhere.
+     * Below the top strip a marker is grabbed before the selection's handles.
+     */
+    markers?: readonly number[];
+    onMarkerMove?: (index: number, frame: number) => void;
+    onMarkerAdd?: (frame: number) => void;
+    onMarkerRemove?: (index: number) => void;
 }
 
 const COLORS = {
@@ -45,12 +54,15 @@ const COLORS = {
     bar: 'rgba(255, 255, 255, 0.22)',
     markOn: '#2dd4bf',
     markOff: '#4b5563',
+    marker: '#ff4d4d',
 };
 
 /** Pixels a handle can be grabbed from, by pointer type. */
 const GRAB = { mouse: 8, touch: 18 };
 /** A pointer that moves less than this is a click. */
 const CLICK_SLOP = 4;
+/** The strip at the top where the selection's handles are grabbed before a marker. */
+const HANDLE_STRIP = 16;
 const RULER_STEPS = [0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60];
 
 const formatTick = (s: number, step: number) => {
@@ -60,12 +72,14 @@ const formatTick = (s: number, step: number) => {
 
 export const TakeWaveform = ({
     take, height, live, view, selection, onSelection, onSelectionEnd, onView, onSeek, playhead, markSeconds, barFrames, marks,
+    markers, onMarkerMove, onMarkerAdd, onMarkerRemove,
 }: TakeWaveformProps) => {
     const box = useRef<HTMLDivElement>(null);
     const base = useRef<HTMLCanvasElement>(null);
     const overlay = useRef<HTMLCanvasElement>(null);
     const [width, setWidth] = useState(0);
-    const drag = useRef<null | { kind: 'start' } | { kind: 'end' } | { kind: 'new'; anchor: number; x: number; moved: boolean }>(null);
+    const drag = useRef<null | { kind: 'start' } | { kind: 'end' } | { kind: 'new'; anchor: number; x: number; moved: boolean }
+        | { kind: 'marker'; index: number; x: number; moved: boolean }>(null);
 
     useEffect(() => {
         const el = box.current;
@@ -151,6 +165,21 @@ export const TakeWaveform = ({
                 if (x1 < 0 || x0 > w) continue;
                 g.fillStyle = m.on ? COLORS.markOn : COLORS.markOff;
                 g.fillRect(x0, h - strip, Math.max(1, x1 - x0 - dpr), strip);
+            }
+        }
+
+        if (!live && markers?.length) {
+            const strip = marks?.length ? 5 * dpr : 0;
+            g.fillStyle = COLORS.marker;
+            for (const m of markers) {
+                const x = Math.round(xOf(m));
+                if (x < -6 * dpr || x > w + 6 * dpr) continue;
+                g.fillRect(x, 0, Math.max(1, dpr), h - strip);
+                g.beginPath();
+                g.moveTo(x - 5 * dpr, h - strip);
+                g.lineTo(x + 5 * dpr, h - strip);
+                g.lineTo(x, h - strip - 7 * dpr);
+                g.fill();
             }
         }
 
@@ -252,22 +281,56 @@ export const TakeWaveform = ({
         return null;
     };
 
+    /** The marker under the pointer, nearest first; none in the selection handles' strip. */
+    const markerNear = (clientX: number, clientY: number, pointerType: string): number | null => {
+        if (!markers?.length) return null;
+        const rect = overlay.current!.getBoundingClientRect();
+        if (clientY - rect.top < HANDLE_STRIP) return null;
+        const x = clientX - rect.left;
+        const grab = pointerType === 'touch' ? GRAB.touch : GRAB.mouse;
+        let best: number | null = null, bestDistance = grab;
+        markers.forEach((m, i) => {
+            const d = Math.abs(x - ((m - view!.start) / (view!.end - view!.start)) * rect.width);
+            if (d <= bestDistance) { best = i; bestDistance = d; }
+        });
+        return best;
+    };
+
     const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
         if (!interactive || e.button > 0) return;
         e.currentTarget.setPointerCapture(e.pointerId);
+        const marker = onMarkerMove ? markerNear(e.clientX, e.clientY, e.pointerType) : null;
+        if (marker !== null) {
+            drag.current = { kind: 'marker', index: marker, x: e.clientX, moved: false };
+            return;
+        }
         const handle = handleNear(e.clientX, e.pointerType);
         drag.current = handle === 'start' ? { kind: 'start' } : handle === 'end' ? { kind: 'end' }
             : { kind: 'new', anchor: frameAt(e.clientX), x: e.clientX, moved: false };
+    };
+
+    const onDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+        if (!interactive) return;
+        const marker = markerNear(e.clientX, e.clientY, 'mouse');
+        if (marker !== null) onMarkerRemove?.(marker);
+        else onMarkerAdd?.(frameAt(e.clientX));
     };
 
     const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
         if (!interactive) return;
         const d = drag.current;
         if (!d) {
-            e.currentTarget.style.cursor = handleNear(e.clientX, e.pointerType) ? 'ew-resize' : 'crosshair';
+            const near = (onMarkerMove && markerNear(e.clientX, e.clientY, e.pointerType) !== null) || handleNear(e.clientX, e.pointerType);
+            e.currentTarget.style.cursor = near ? 'ew-resize' : 'crosshair';
             return;
         }
         const at = frameAt(e.clientX);
+        if (d.kind === 'marker') {
+            if (!d.moved && Math.abs(e.clientX - d.x) < CLICK_SLOP) return;
+            d.moved = true;
+            onMarkerMove?.(d.index, at);
+            return;
+        }
         const least = minFrames(take);
         // With a bar length, the dragged end lands whole bars from the fixed one.
         const snap = (fixed: number, to: number) => (barFrames ? snapToBars(fixed, to, barFrames, take.length) : null);
@@ -293,7 +356,7 @@ export const TakeWaveform = ({
     const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
         const d = drag.current;
         drag.current = null;
-        if (!interactive || !d) return;
+        if (!interactive || !d || d.kind === 'marker') return;
         if (d.kind === 'new' && !d.moved) onSeek?.(frameAt(e.clientX));
         else onSelectionEnd?.();
     };
@@ -308,6 +371,9 @@ export const TakeWaveform = ({
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}
                 onPointerCancel={() => { drag.current = null; }}
+                onDoubleClick={onDoubleClick}
+                // A double-click would select the text around the window.
+                onMouseDown={e => { if (e.detail > 1) e.preventDefault(); }}
             />
         </div>
     );

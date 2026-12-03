@@ -25,7 +25,8 @@ import { InputMeter, type Levels } from './InputMeter';
 import { TakeWaveform } from './TakeWaveform';
 import { minFrames, snapToBars, zoomView, type FrameRange } from './frameRange';
 import {
-    equalParts, MAX_PARTS, PART_COUNTS, PART_HIT_OPTIONS, partsAtSound, type PartMode, type TakePart,
+    addMarker, equalParts, markersIn, MAX_PARTS, moveMarker, PART_COUNTS, PART_HIT_OPTIONS, partsAtSound, partsFrom,
+    removeMarker, type PartMode, type PartStart, type TakePart,
 } from './parts';
 
 /**
@@ -152,6 +153,8 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
     const [partRange, setPartRange] = useState<FrameRange | null>(null);
     const [partMode, setPartMode] = useState<PartMode>('sound');
     const [partCount, setPartCount] = useState(4);
+    /** Markers placed or moved by hand, kept while At sounds or Equal is looked at. */
+    const [custom, setCustom] = useState<PartStart[] | null>(null);
     /** Where sounds start in `partRange`, from its start. Found once per range. */
     const [sounds, setSounds] = useState<Hit[] | null>(null);
     const [finding, setFinding] = useState(false);
@@ -224,6 +227,7 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
     const closeParts = () => {
         findRun.current++;
         setPartRange(null);
+        setCustom(null);
         setSounds(null);
         setFinding(false);
         setUnticked(new Set());
@@ -306,17 +310,30 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
         }
     };
 
-    /** Splits the selection as it is now. Sounds are only searched for when parts start at them. */
-    const splitSelection = (mode = partMode) => {
+    /**
+     * Splits the selection as it is now. Sounds are only searched for when parts
+     * start at them; Custom keeps the markers inside the selection.
+     */
+    const splitSelection = () => {
         findRun.current++;
         setPartRange(selection);
+        setCustom(c => (take && c && partMode === 'custom' ? markersIn(c, selection, minFrames(take)) : null));
         setSounds(null);
         setFinding(false);
         setUnticked(new Set());
-        if (mode === 'sound') void findSounds(selection);
+        if (partMode === 'sound') void findSounds(selection);
     };
 
+    /** Custom shows the markers set by hand before, or else the parts shown now. */
     const changePartMode = (mode: PartMode) => {
+        if (mode === partMode) return;
+        if (mode === 'custom') {
+            if (custom) setUnticked(new Set());
+            else if (parts) setCustom(parts.map(p => ({ start: p.start, atSound: p.atSound })));
+            else return;
+            setPartMode(mode);
+            return;
+        }
         setPartMode(mode);
         setUnticked(new Set());
         if (mode === 'sound' && partRange && !sounds && !finding) void findSounds(partRange);
@@ -329,15 +346,70 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
 
     const parts = useMemo((): TakePart[] | null => {
         if (!take || !partRange) return null;
+        if (partMode === 'custom') return custom && partsFrom(custom, partRange);
         if (partMode === 'equal') return equalParts(partRange, partCount, minFrames(take));
         return sounds && partsAtSound(sounds, partRange, partCount, take.sampleRate);
-    }, [take, partRange, partMode, partCount, sounds]);
+    }, [take, partRange, partMode, partCount, sounds, custom]);
 
     const tickParts = (on: (part: TakePart) => boolean) =>
         setUnticked(new Set((parts ?? []).filter(p => !on(p)).map(p => p.start)));
 
     const bpm = parseBpm(bpmText);
     const barFrames = take && bpm ? barSeconds(bpm) * take.sampleRate : undefined;
+
+    /** With a tempo, a marker lands on a bar line, counted from the start of the split. */
+    const onBar = (frame: number, from = partRange?.start ?? selection.start) =>
+        barFrames ? from + Math.round((frame - from) / barFrames) * barFrames : frame;
+
+    /** Markers edited by hand make the split Custom. A moved marker keeps its part's tick. */
+    const editMarkers = (next: PartStart[], moved?: { from: number; to: number }) => {
+        setCustom(next);
+        setPartMode('custom');
+        if (moved && moved.from !== moved.to) {
+            setUnticked(u => {
+                if (!u.has(moved.from)) return u;
+                const n = new Set(u);
+                n.delete(moved.from);
+                n.add(moved.to);
+                return n;
+            });
+        }
+    };
+
+    const moveMarkerTo = (index: number, frame: number) => {
+        if (!take || !parts || !partRange) return;
+        const next = moveMarker(parts, index, onBar(frame), partRange, minFrames(take));
+        editMarkers(next, { from: parts[index].start, to: next[index].start });
+    };
+
+    const addMarkerAt = (frame: number) => {
+        if (!take || !parts || !partRange) return;
+        const next = addMarker(parts, onBar(frame), partRange, minFrames(take));
+        if (next) editMarkers(next);
+    };
+
+    const removeMarkerAt = (index: number) => {
+        if (!parts || index === 0) return;
+        setUnticked(u => { const n = new Set(u); n.delete(parts[index].start); return n; });
+        editMarkers(removeMarker(parts, index));
+    };
+
+    /** M while playing: a marker at the playhead. Without parts shown, it splits the selection there, in Custom. */
+    const markAtPlayhead = () => {
+        const at = player().isPlaying ? player().position() : null;
+        if (at === null || !take || finding) return;
+        if (partRange) {
+            addMarkerAt(at);
+            return;
+        }
+        const next = addMarker([{ start: selection.start, atSound: false }], onBar(at, selection.start), selection, minFrames(take));
+        if (!next) return;
+        findRun.current++;
+        setPartRange(selection);
+        setSounds(null);
+        setUnticked(new Set());
+        editMarkers(next);
+    };
 
     /** A tempo typed in fits the selection to whole bars from its start. */
     const changeBpm = (text: string) => {
@@ -384,8 +456,8 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
     useEscapeKey(() => void requestClose());
 
     // Callbacks and handlers outside React read the latest closures through this.
-    const latest = useRef({ endTake, toggleRecord, togglePlay });
-    useEffect(() => { latest.current = { endTake, toggleRecord, togglePlay }; });
+    const latest = useRef({ endTake, toggleRecord, togglePlay, markAtPlayhead });
+    useEffect(() => { latest.current = { endTake, toggleRecord, togglePlay, markAtPlayhead }; });
 
     useEffect(() => {
         if (unsupported) return;
@@ -446,8 +518,8 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
         return () => window.removeEventListener('beforeunload', onBeforeUnload);
     }, [guardUnload]);
 
-    // Space or R records and stops; Space plays the selection. Capture phase, so the
-    // editor or player under the window doesn't also take the key.
+    // Space or R records and stops; Space plays the selection, M marks a part there.
+    // Capture phase, so the editor or player under the window doesn't also take the key.
     const confirmOpen = confirm !== null;
     useEffect(() => {
         if (confirmOpen) return;
@@ -456,10 +528,12 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
             const p = phaseRef.current;
             const record = (p === 'ready' || p === 'recording') && (e.code === 'Space' || e.key.toLowerCase() === 'r');
             const audition = p === 'cut' && e.code === 'Space';
-            if (!record && !audition) return;
+            const mark = p === 'cut' && e.key.toLowerCase() === 'm';
+            if (!record && !audition && !mark) return;
             e.preventDefault();
             e.stopPropagation();
             if (record) latest.current.toggleRecord();
+            else if (mark) latest.current.markAtPlayhead();
             else latest.current.togglePlay();
         };
         window.addEventListener('keydown', onKey, true);
@@ -665,6 +739,10 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
                     markSeconds={slotTarget ? HARDWARE_MAX_SECONDS : undefined}
                     barFrames={barFrames}
                     marks={parts?.map(p => ({ start: p.start, end: p.end, on: !unticked.has(p.start) }))}
+                    markers={finding ? undefined : parts?.map(p => p.start)}
+                    onMarkerMove={moveMarkerTo}
+                    onMarkerAdd={partRange ? addMarkerAt : undefined}
+                    onMarkerRemove={removeMarkerAt}
                 />
                 {view.end - view.start < take.length && (
                     <input
@@ -743,7 +821,7 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
                         <div className="flex items-center gap-2">
                             Split
                             <div className="flex overflow-hidden rounded-lg border border-gray-700" role="group" aria-label="Split">
-                                {([['sound', 'At sounds'], ['equal', 'Equal']] as const).map(([mode, label]) => (
+                                {([['sound', 'At sounds'], ['equal', 'Equal'], ['custom', 'Custom']] as const).map(([mode, label]) => (
                                     <button
                                         key={mode}
                                         onClick={() => changePartMode(mode)}
@@ -755,7 +833,7 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
                                 ))}
                             </div>
                         </div>
-                        <div className="flex items-center gap-1.5">
+                        {partMode !== 'custom' && <div className="flex items-center gap-1.5">
                             {partMode === 'sound' ? 'Up to' : 'Into'}
                             {PART_COUNTS.map(n => (
                                 <button
@@ -769,16 +847,17 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
                             ))}
                             <ScrubNumber value={partCount} min={2} max={MAX_PARTS} onChange={changePartCount} ariaLabel="Parts" width="w-14" />
                             parts
-                        </div>
+                        </div>}
                         <button onClick={closeParts} className="ml-auto text-xs text-gray-400 hover:text-white">Back to one cut</button>
                     </div>
 
                     <p className="text-xs text-gray-500">
-                        {partMode === 'sound'
-                            ? 'Each part starts where a sound starts, after the longest pauses first. The first starts at the first sound.'
-                            : parts && parts.length > 0 && `${parts.length} parts of ${barFrames && bpm
-                                ? formatBars((partRange.end - partRange.start) / parts.length / barFrames)
-                                : formatSeconds((partRange.end - partRange.start) / parts.length / take.sampleRate)}.`}
+                        {partMode === 'sound' && 'Each part starts where a sound starts, after the longest pauses first. The first starts at the first sound. '}
+                        {partMode === 'equal' && parts && parts.length > 0 && `${parts.length} parts of ${barFrames && bpm
+                            ? formatBars((partRange.end - partRange.start) / parts.length / barFrames)
+                            : formatSeconds((partRange.end - partRange.start) / parts.length / take.sampleRate)}. `}
+                        {partMode === 'custom' && 'Parts start at your markers. '}
+                        Drag a marker to move it{barFrames ? ' on the bar lines' : ''}, double-click to add or remove one, or press M while playing.
                     </p>
 
                     {finding ? (
@@ -821,6 +900,16 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
                                         <span className="w-6 font-mono text-gray-500">{i + 1}</span>
                                         <span className="font-mono">{formatSeconds(p.start / take.sampleRate)}</span>
                                         <span className="ml-auto font-mono text-gray-500">{formatSeconds((p.end - p.start) / take.sampleRate)}</span>
+                                        {i > 0 ? (
+                                            <button
+                                                onClick={() => removeMarkerAt(i)}
+                                                aria-label={`Remove marker ${i + 1}`}
+                                                title={`Join with part ${i}`}
+                                                className="rounded p-0.5 text-gray-500 hover:bg-gray-800 hover:text-white"
+                                            >
+                                                <X size={11} />
+                                            </button>
+                                        ) : <span className="w-4" />}
                                     </li>
                                 ))}
                             </ul>
@@ -873,7 +962,7 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
                 <input type="checkbox" checked={declick} onChange={e => setDeclick(e.target.checked)} className="accent-synthux-blue" />
                 De-click
                 <span className="text-xs text-gray-500">
-                    5 ms fade at both ends{partRange && partMode === 'sound' && ', at the end only for a part: it starts on a zero crossing'}. Longer fades are in the editor.
+                    5 ms fade at both ends{parts?.some(p => p.atSound) && ', at the end only for a part at a sound: it starts on a zero crossing'}. Longer fades are in the editor.
                 </span>
             </label>
 

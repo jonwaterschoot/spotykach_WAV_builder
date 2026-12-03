@@ -7,7 +7,11 @@ export interface TakePart extends FrameRange {
     atSound: boolean;
 }
 
-export type PartMode = 'sound' | 'equal';
+/** A part's marker: the parts run from one to the next, the last to the end of the split range. */
+export type PartStart = Omit<TakePart, 'end'>;
+
+/** `custom`: markers placed or moved by hand. */
+export type PartMode = 'sound' | 'equal' | 'custom';
 
 export const PART_COUNTS = [2, 4, 8, 16] as const;
 export const MAX_PARTS = 64;
@@ -54,4 +58,41 @@ export function partsAtSound(hits: readonly Hit[], range: FrameRange, count: num
         end: i + 1 < starts.length ? range.start + starts[i + 1] : range.end,
         atSound: true,
     }));
+}
+
+export const partsFrom = (starts: readonly PartStart[], range: FrameRange): TakePart[] =>
+    starts.map((s, i) => ({ start: s.start, atSound: s.atSound, end: starts[i + 1]?.start ?? range.end }));
+
+const startsOf = (parts: readonly PartStart[]): PartStart[] => parts.map(p => ({ start: p.start, atSound: p.atSound }));
+
+/**
+ * Marker `index` moved towards `to`, kept between its neighbours with parts of
+ * at least `least` frames; the first marker not before the range. Once moved,
+ * a marker is off its sound's zero crossing, and de-click fades its start.
+ */
+export function moveMarker(parts: readonly TakePart[], index: number, to: number, range: FrameRange, least: number): PartStart[] {
+    const lo = index === 0 ? range.start : parts[index - 1].start + least;
+    const hi = (parts[index + 1]?.start ?? range.end) - least;
+    const at = Math.round(Math.max(lo, Math.min(hi, to)));
+    return parts.map((p, i) => (i === index
+        ? { start: at, atSound: p.atSound && at === p.start }
+        : { start: p.start, atSound: p.atSound }));
+}
+
+/** A marker added at `at`, or null where it can't go: outside the range, or closer than `least` to another. */
+export function addMarker(parts: readonly PartStart[], at: number, range: FrameRange, least: number): PartStart[] | null {
+    const frame = Math.round(at);
+    if (parts.length >= MAX_PARTS || frame < range.start || frame > range.end - least) return null;
+    if (parts.some(p => Math.abs(p.start - frame) < least)) return null;
+    return [...startsOf(parts), { start: frame, atSound: false }].sort((a, b) => a.start - b.start);
+}
+
+/** Marker `index` removed, joining its part to the one before. The first marker stays: it is where the parts begin. */
+export const removeMarker = (parts: readonly PartStart[], index: number): PartStart[] =>
+    startsOf(parts.filter((_, i) => i !== index || index === 0));
+
+/** The markers inside a new range, or one at its start when none are. */
+export function markersIn(parts: readonly PartStart[], range: FrameRange, least: number): PartStart[] {
+    const inside = startsOf(parts.filter(p => p.start >= range.start && p.start <= range.end - least));
+    return inside.length ? inside : [{ start: range.start, atSound: false }];
 }
