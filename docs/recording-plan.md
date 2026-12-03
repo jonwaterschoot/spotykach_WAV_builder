@@ -203,9 +203,9 @@ One step branch each, click-tested before the next.
    - [x] `Record audio` in `EditorMode.tsx` (opens the cut in `LooseFileEditor` or adds it to the Browse pool), with replacement in `LooseFileEditor`.
    - [x] `Record` in `MangleMode.tsx` (`Sources` station: Add to Sources / Add to Slices; mono RAM in phone mode). No button in `SampleBrowser` `picker` mode.
    - [x] `Record` in `BrowseMode.tsx` (temporary pool, optional User Library save via `pendingDiskWrite`).
-   - [ ] Phone checks from "Phones" above, on an iPhone and an Android phone.
+   - [ ] Phone checks from "Phones" above, on an iPhone and an Android phone. Not run: no phones at hand. A narrow desktop window looks right.
 
-   **Done on `feature/record-standalone`** (`4db5ae3`, `a6c9fd3`, `5f0eef3`, `a8b5768`), stacked on step 3's branch, not click-tested. Checked in headless Chrome with its fake microphone: each target on each screen, two replacements in each loose editor (Keep on, then cleared), and Escape. The phone checks need real phones. Where it went past or short of the step:
+   **Done on `feature/record-standalone`** (`4db5ae3`, `a6c9fd3`, `5f0eef3`, `a8b5768`), stacked on step 3's branch. Click-tested Dec 3 on desktop: works as intended. Checked in headless Chrome with its fake microphone: each target on each screen, two replacements in each loose editor (Keep on, then cleared), and Escape. The phone checks need real phones. Where it went past or short of the step:
    - Targets use each screen's words: Add to the temporary pool, Add to the source pool, Add to the slice pool.
    - The loose editor's Replace window has one target, Replace this file. Keep is on by default: in Edit One File it puts the old file in the temporary pool, in Browse's editor it moves the old entry to the end of the pool. The cut takes the entry's place, so its slot on the grid. A file already added to the pool from Edit One File stays there.
    - In Edit One File, a slot opened from the card keeps its slot after a replacement, so Send offers it first.
@@ -216,8 +216,18 @@ One step branch each, click-tested before the next.
    - The Mangler inside Studio has no library target, like its other routes out of the project.
    - Mono RAM needed nothing here: step 1 keeps one channel in the mono modes on every device.
 5. **Faster cutting**
-   - [ ] "Split into hits" with `detectHits`.
-   - [ ] "Snap to bars" with a BPM field.
+   - [x] "Split into hits" with `detectHits`.
+   - [x] "Snap to bars" with a BPM field.
+
+   **Done on `feature/record-faster-cutting`** (`ffceebb`, `6a1b506`), stacked on `chore/slot-choice-no-synth` (`65f0c88`, the empty slot's choice without Synth), which is stacked on step 4's branch. Not click-tested. Checked in headless Chrome with its fake microphone, whose test tone beeps every half second: nine hits found, eight ticked ones saved as eight files, six hits into six Studio slots in one click, a single-cut target greyed out with several hits ticked, and every snapped drag at 240 BPM. Where it went past or short of the step:
+   - Split works on the selection, which is the whole take until you change it, so a part of a take can be split on its own.
+   - Only the sensitivity is offered. Gap, end level and longest hit keep the Mangler's defaults (40 ms, 30 dB down, 2 s).
+   - With hits listed, each target saves the ticked hits, one file each. A target that closes the window (Assign to this slot, Open in the editor, Replace) takes a single hit. A failure partway unticks the hits already saved.
+   - De-click fades a hit only at its end: its start is on a zero crossing, and a fade-in would soften the attack.
+   - The detector gets a mono copy of the selection, handed to its worker without a second copy, so the take is never joined at full size.
+   - Studio's Assign to next empty slot remembers the slots it filled while the window is open. Without that, a run of hits saved in one click would all look up the same slot.
+   - In the Mangler each hit becomes its own source and slice. The Mangler's own hits dialog on a source keeps one source with many slices.
+   - Snap to bars fits the length, not the position: the start stays where it is put, and a dragged handle lands whole bars of 4/4 from the other one. The BPM is typed, not detected, and isn't kept between windows.
 6. **Tab / Desktop Audio**
    - [ ] `getDisplayMedia` source on Chromium desktop, with OS hints confirmed against current Chrome release notes.
 7. **`User_Library/` subfolders** (independent of recording)

@@ -24,16 +24,15 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 - [ ] Studio stuck on its spinner after a reload: fixed on `fix/studio-restore-spinner`, not click-tested. With a work folder connected, reload `/#/studio` a few times: Studio opens. The hang itself only reproduced with a faked IndexedDB, so the real check is that it doesn't come back.
 - [ ] Audio recording → [recording-plan.md](docs/recording-plan.md)
   - [x] Steps 1 to 3, the window and Studio: done on `feature/record-window`, `feature/record-studio` and `feature/record-editor-library`. Tested Dec 3: works as intended, and Replace with recording stays in the editor's header.
-  - [ ] Step 4, Edit One File, Browse and the Sample Mangler: done on `feature/record-standalone`, not click-tested. Click-test in Chrome:
-    - Edit One File: Record audio, then Add to the temporary pool (the window stays open) and Open in the editor; the pool cut is in Browse
-    - its editor's Replace with recording: playback stops; Keep on puts the old file in the temporary pool; cleared, the banner says it is not kept; after Add to pool, the banner says it stays there
-    - a slot opened from the Spotykach and replaced with a recording: Send offers that slot first
-    - Browse: the pool's mic, Add to the temporary pool and Save to User Library; after opening Studio the library file is in My Library with the `recorded` tag, and in `User_Library/` with a work folder
-    - Browse's editor: Replace puts the cut in the row's place; a kept file is at the end of the pool
-    - Sample Mangler: Record in the source pool; the source pool cut is switched on; the slice pool cut is a slice with its source switched off; Save to User Library; in Studio's Mangler there is no library target
-    - on each screen, Escape closes only the Record window
-  - [ ] Step 4 on phones: the checks in the plan's "Phones" section, on an iPhone and an Android phone.
-- [ ] The empty slot's choice without Synth: done on `chore/slot-choice-no-synth`, not click-tested. Click-test: an empty slot shows Sample Mangler and Record in the bottom row; Sample Mangler opens where the Mangler was left, and a synth take there still offers into the slot.
+  - [x] Step 4, Edit One File, Browse and the Sample Mangler: done on `feature/record-standalone`. Tested Dec 3: works as intended, Browse's pool header included. Phones not tried, none at hand; a narrow browser window looks right.
+  - [ ] Step 5, Split into hits and Snap to bars: done on `feature/record-faster-cutting`, not click-tested. Click-test in Chrome, on a drum loop or a take of single hits:
+    - Split into hits: the list, each hit's play button, the strip under the waveform; the sensitivity slider changes the count
+    - untick a few, then a target that keeps the window open (Add to Project Pool, Add to the temporary pool): one file per ticked hit, named -2, -3 on; the attacks stay sharp with De-click on
+    - from an empty slot, Assign to next empty slot with several hits fills the slots in turn; with more hits than empty slots, the error says how many were saved and the rest stay ticked
+    - Assign to this slot, Open in the editor and Replace are greyed out with several hits ticked, and work with one
+    - Snap to bars: a BPM makes the selection whole bars from its start; dragging either handle, or drawing a new selection, lands on bars; the bar lines and the count show; an empty field frees the handles
+    - typing in the BPM field doesn't record (R) or play (Space)
+- [ ] The empty slot's choice without Synth: done on `chore/slot-choice-no-synth` (stacked on step 4, under step 5), not click-tested. Click-test: an empty slot shows Sample Mangler and Record in the bottom row; Sample Mangler opens where the Mangler was left, and a synth take there still offers into the slot.
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
 - [ ] Code health: one item per session, from the list below.
@@ -59,7 +58,7 @@ Details and line references: [docs/optimization-plan.md](docs/optimization-plan.
 ## Ideas
 
 - **Editor:** stereo tools. Auto-save in place of Save, which needs undo and history first. Where a file came from (its pack, an import, a card) in an info block, in the header or above History.
-- **Audio recording:** steps 5 to 8 after step 4's click-test (faster cutting, tab audio, `User_Library/` subfolders, threshold start). → [recording-plan.md](docs/recording-plan.md)
+- **Audio recording:** steps 6 to 8 after step 5's click-test (tab audio, `User_Library/` subfolders, threshold start), and the phone checks when a phone is at hand. → [recording-plan.md](docs/recording-plan.md)
 - **SD card:** import only new files. More than one project per card: ask Vlad first, and `'SK'` is hardcoded in 8 files. Project title in `config.txt`: waiting on whether the firmware accepts unknown keys. Prepare (erase) a card.
 - **Backup and projects:** a restore path, a backup reminder, cleanup as presets, remove the library → SD sync button, rename the old mirror states, recent projects and a File menu.
 - **Library:** an intro on the Upload tab.
