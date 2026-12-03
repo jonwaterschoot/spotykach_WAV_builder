@@ -25,13 +25,14 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 - [ ] Audio recording → [recording-plan.md](docs/recording-plan.md)
   - [x] Steps 1 to 3, the window and Studio: done on `feature/record-window`, `feature/record-studio` and `feature/record-editor-library`. Tested Dec 3: works as intended, and Replace with recording stays in the editor's header.
   - [x] Step 4, Edit One File, Browse and the Sample Mangler: done on `feature/record-standalone`. Tested Dec 3: works as intended, Browse's pool header included. Phones not tried, none at hand; a narrow browser window looks right.
-  - [ ] Step 5, Split into hits and Snap to bars: done on `feature/record-faster-cutting`, not click-tested. Click-test in Chrome, on a drum loop or a take of single hits:
-    - Split into hits: the list, each hit's play button, the strip under the waveform; the sensitivity slider changes the count
-    - untick a few, then a target that keeps the window open (Add to Project Pool, Add to the temporary pool): one file per ticked hit, named -2, -3 on; the attacks stay sharp with De-click on
-    - from an empty slot, Assign to next empty slot with several hits fills the slots in turn; with more hits than empty slots, the error says how many were saved and the rest stay ticked
-    - Assign to this slot, Open in the editor and Replace are greyed out with several hits ticked, and work with one
+  - [ ] Step 5, Split into parts and Snap to bars: done on `feature/record-faster-cutting`, not click-tested. Click-test in Chrome, on a take of a few phrases with pauses between them, and on a drum loop:
+    - Split into parts, At sounds: up to 2, 4, 8, 16 or a typed count; the parts start after the pauses, the first at the first sound; each part's play button, the strip under the waveform
+    - Equal: the count divides the selection; snapped to whole bars at a BPM, 2 or 4 parts are whole bars and the panel says how many
+    - untick a few, then a target that keeps the window open (Add to Project Pool, Add to the temporary pool): one file per ticked part, named -2, -3 on; the attacks stay sharp with De-click on
+    - from an empty slot, Assign to next empty slot with several parts fills the slots in turn; with more parts than empty slots, the error says how many were saved and the rest stay ticked
+    - Assign to this slot, Open in the editor and Replace are greyed out with several parts ticked, and work with one
     - Snap to bars: a BPM makes the selection whole bars from its start; dragging either handle, or drawing a new selection, lands on bars; the bar lines and the count show; an empty field frees the handles
-    - typing in the BPM field doesn't record (R) or play (Space)
+    - typing in the BPM field or the parts count doesn't record (R) or play (Space)
 - [ ] The empty slot's choice without Synth: done on `chore/slot-choice-no-synth` (stacked on step 4, under step 5), not click-tested. Click-test: an empty slot shows Sample Mangler and Record in the bottom row; Sample Mangler opens where the Mangler was left, and a synth take there still offers into the slot.
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)

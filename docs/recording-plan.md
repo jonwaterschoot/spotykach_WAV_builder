@@ -80,11 +80,11 @@ onCut(target: RecordTarget['id'], cut: RecordedCut): Promise<string | void>
 
 - The take stays in RAM. Nothing is in IndexedDB, the project, or on disk yet.
 - Waveform with zoom, click-to-play, loop audition of the selection, and draggable start/end handles.
-- **Split into hits:** runs `detectHits` (`src/mangler/hits.ts`) on the take and lists each hit as a range. The user unticks the ones to skip and sends the rest to a target in one action. Onsets from `detectHits` already land on zero crossings.
+- **Split into parts:** cuts the selection into a chosen number of parts, at sounds or of equal length, and lists them. At sounds, `detectHits` (`src/mangler/hits.ts`) finds where sounds start, on zero crossings. The user unticks the parts to skip and sends the rest to a target in one action.
 - **Snap to bars:** with a BPM typed in, the handles snap to bar lengths, using the same bar maths as the editor's loop tools.
 - **De-click:** a single toggle, on by default, that applies a 5 ms fade at both ends of each cut. Longer fades and shaping stay in the editor.
 - Selection length readout with a soft warning above 42 s when the target is a Spotykach slot. Applying is still allowed; the device plays the first 42 s and the file can be trimmed later in the editor.
-- **Multiple cuts from one take:** targets marked `keepsOpen` save the selection and leave the window open, so the user can move the handles and extract the next hit or loop.
+- **Multiple cuts from one take:** targets marked `keepsOpen` save the selection and leave the window open, so the user can move the handles and extract the next part or loop.
 - **Trim-only save rule:** every target encodes only `take[selStart..selEnd]`.
 - **Names:** editable base name (default `Recording YYYY-MM-DD HH-MM`) and `origin: 'Recorded'`. Each cut's name is made unique against the names already in the project pool and user library, not only against earlier cuts from this take. `saveUserLibraryToDirectory()` matches library files by name and deletes files it doesn't expect, so two cuts named the same would overwrite each other on disk.
 - "Record new take" returns to State A, with the close guard.
@@ -216,17 +216,21 @@ One step branch each, click-tested before the next.
    - The Mangler inside Studio has no library target, like its other routes out of the project.
    - Mono RAM needed nothing here: step 1 keeps one channel in the mono modes on every device.
 5. **Faster cutting**
-   - [x] "Split into hits" with `detectHits`.
+   - [x] "Split into parts", at sounds with `detectHits`, or of equal length.
    - [x] "Snap to bars" with a BPM field.
 
-   **Done on `feature/record-faster-cutting`** (`ffceebb`, `6a1b506`), stacked on `chore/slot-choice-no-synth` (`65f0c88`, the empty slot's choice without Synth), which is stacked on step 4's branch. Not click-tested. Checked in headless Chrome with its fake microphone, whose test tone beeps every half second: nine hits found, eight ticked ones saved as eight files, six hits into six Studio slots in one click, a single-cut target greyed out with several hits ticked, and every snapped drag at 240 BPM. Where it went past or short of the step:
+   **Done on `feature/record-faster-cutting`** (`ffceebb`, `6a1b506`, `44dabc3`), stacked on `chore/slot-choice-no-synth` (`65f0c88`, the empty slot's choice without Synth), which is stacked on step 4's branch. Not click-tested. Checked in headless Chrome with its fake microphone, whose test tone beeps every half second: up to 4 parts at sounds gave 4 and up to 16 gave the 9 beeps, a typed 7 gave 7 equal parts, 4 equal parts of 4 bars at 240 BPM were a bar each, 4 parts filled 4 Studio slots in one click, single-cut targets were greyed out with several parts ticked, and every snapped drag at 240 BPM landed on bars. Where it went past or short of the step:
+   - Split into hits became Split into parts on Dec 3: single hits are seldom what a Spotykach slot or the library wants, and a take of 85 hits would make 85 files. The count is chosen as in the editor's slicer: 2, 4, 8, 16, or typed up to 64.
+   - At sounds, the first part starts at the first sound, so the silence before it is left out. The others start where a sound starts after the longest pauses, the clearest attack first among equal pauses, so a take of phrases splits into phrases. Fewer sounds than asked give fewer parts.
+   - Equal parts divide the selection evenly and show their length, in bars with a BPM. Snapped to whole bars, a count that divides them gives parts of whole bars.
+   - No sensitivity setting: the count does that job. The detector runs sensitive, with starts at least 100 ms apart.
+   - Parts run end to end, so the pause after a phrase stays at the end of its part. Trim it in the editor.
    - Split works on the selection, which is the whole take until you change it, so a part of a take can be split on its own.
-   - Only the sensitivity is offered. Gap, end level and longest hit keep the Mangler's defaults (40 ms, 30 dB down, 2 s).
-   - With hits listed, each target saves the ticked hits, one file each. A target that closes the window (Assign to this slot, Open in the editor, Replace) takes a single hit. A failure partway unticks the hits already saved.
-   - De-click fades a hit only at its end: its start is on a zero crossing, and a fade-in would soften the attack.
+   - With parts listed, each target saves the ticked parts, one file each. A target that closes the window (Assign to this slot, Open in the editor, Replace) takes a single part. A failure partway unticks the parts already saved.
+   - De-click fades a part at a sound only at its end: its start is on a zero crossing, and a fade-in would soften the attack. Equal parts fade at both ends.
    - The detector gets a mono copy of the selection, handed to its worker without a second copy, so the take is never joined at full size.
-   - Studio's Assign to next empty slot remembers the slots it filled while the window is open. Without that, a run of hits saved in one click would all look up the same slot.
-   - In the Mangler each hit becomes its own source and slice. The Mangler's own hits dialog on a source keeps one source with many slices.
+   - Studio's Assign to next empty slot remembers the slots it filled while the window is open. Without that, a run of parts saved in one click would all look up the same slot.
+   - In the Mangler each part becomes its own source and slice. The Mangler's own hits dialog on a source keeps one source with many slices.
    - Snap to bars fits the length, not the position: the start stays where it is put, and a dragged handle lands whole bars of 4/4 from the other one. The BPM is typed, not detected, and isn't kept between windows.
 6. **Tab / Desktop Audio**
    - [ ] `getDisplayMedia` source on Chromium desktop, with OS hints confirmed against current Chrome release notes.
