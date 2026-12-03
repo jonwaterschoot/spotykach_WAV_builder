@@ -21,6 +21,7 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 - [ ] The damaged SD card from the device tests: not reproduced. → [device-test-plan.md](docs/usbuploader/device-test-plan.md)
 
 **Other**
+- [ ] Studio stuck on its spinner after a reload: fixed on `fix/studio-restore-spinner`, not click-tested. With a work folder connected, reload `/#/studio` a few times: Studio opens. The hang itself only reproduced with a faked IndexedDB, so the real check is that it doesn't come back.
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
 - [ ] Code health: one item per session, from the list below.
