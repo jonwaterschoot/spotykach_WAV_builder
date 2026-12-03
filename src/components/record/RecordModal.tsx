@@ -75,8 +75,10 @@ const defaultName = (at: Date) => {
 
 const parseTags = (raw: string) => raw.split(',').map(t => t.trim()).filter(Boolean);
 
+/** Text entry, where R and Space are typed. On a focused checkbox, as on a button, the window's keys still work. */
 const isTyping = (el: EventTarget | null) =>
-    el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+    el instanceof HTMLElement && (el.isContentEditable || /^(TEXTAREA|SELECT)$/.test(el.tagName)
+        || (el instanceof HTMLInputElement && !/^(checkbox|radio|button|range)$/.test(el.type)));
 
 const LOST_MESSAGES = {
     ended: 'The input stopped: the device was unplugged or access was revoked.',
