@@ -145,7 +145,7 @@ Check on real devices before shipping phone support:
 
 ## 4. Saving to User Library, tags, and workspace folders
 
-Today, `saveUserLibraryToDirectory()` in `src/utils/exportUtils.ts` writes files flat inside `<workFolder>/User_Library/`, matches them by file name, deletes files it doesn't expect, and skips subdirectories (`entry.kind !== 'file'`). Organization inside `My Library` in `SampleBrowser.tsx` relies on `FileRecord.tags`.
+Before step 7, `saveUserLibraryToDirectory()` in `src/utils/exportUtils.ts` wrote files flat inside `<workFolder>/User_Library/`, matched them by file name, deleted files it didn't expect, and skipped subdirectories (`entry.kind !== 'file'`). Organization inside `My Library` in `SampleBrowser.tsx` relied on `FileRecord.tags`.
 
 ### Phase 1: User Library with tags (no storage changes)
 
@@ -154,7 +154,7 @@ Today, `saveUserLibraryToDirectory()` in `src/utils/exportUtils.ts` writes files
 - Outside Studio (Browse mode, Mangler, Edit One File), write to the IndexedDB `user-library` store with `pendingDiskWrite: true` (the path `saveResultsToLibrary` in `src/mangler/save.ts` already uses). Studio writes the file to `<workFolder>/User_Library/` the next time it opens.
 - Names are unique across the library (see "Names" above).
 
-### Phase 2: `User_Library/Recordings/` subfolders (separate step, after recording ships)
+### Phase 2: `User_Library/Recordings/` subfolders (separate step, after recording ships; done in step 7)
 
 Save recordings under `<workFolder>/User_Library/Recordings/` (with an optional custom subfolder under `User_Library/`), keeping the `recorded` tag and any custom tags.
 
@@ -260,13 +260,31 @@ One step branch each, click-tested before the next.
    - No Monitor for a share: the tab or system plays out loud as usual (`suppressLocalAudioPlayback: false`). Channels work as for an input, remembered for shares.
    - Only `ended` (a closed tab, Stop sharing) stops a take from a share. A muted share track records silence, where a muted microphone stops the take.
 7. **`User_Library/` subfolders** (independent of recording)
-   - [ ] Recursive library support (section 4, phase 2) and `User_Library/Recordings/` as the default for recordings.
+   - [x] Recursive library support (section 4, phase 2) and `User_Library/Recordings/` as the default for recordings.
+
+   **Done on `feature/library-subfolders`** (`385ad85`), from main. Not click-tested. Checked in headless Chrome with the browser's private file system (OPFS) as the work folder:
+   - files two subfolders deep were read with their folders
+   - cuts were saved into `Recordings/`, into `recordings\takes` (which joined `Recordings/takes`) and at the root
+   - a file put there mid-session survived the next save
+   - a file moved to another folder kept its record
+   - the Sample Browser grouped the files by folder
+   - the missing list showed a file's path, and Recover wrote the file back there
+   - a rename in a subfolder renamed the file in place
+
+   How it works:
+   - `FileRecord.folder` holds the path under `User_Library/` (`Recordings/takes`), absent at the root. Files are found on disk by path, compared without case. Names stay unique across the whole library, so two folders never hold one name.
+   - The folder save deletes only a file the library had at its previous save and no longer has. It used to delete every file at the root it didn't expect, so the SD backup push, which passes only the files it pushes, wiped the rest of the backup. A file put in `User_Library/` by hand now stays, and the next scan adds it. The first save after a load has nothing to compare with and deletes nothing.
+   - A scan matches a record whose path is gone to the one file with its name in another folder, so files moved around in Explorer keep their tags and versions. Two such files mean a copy, and the record shows as missing.
+   - The Record window shows a Library folder field when a target saves to the User Library. It defaults to `Recordings`, is remembered, and is empty for the root. `/` or `\` make subfolders, and each part is cleaned like a file name. A folder that matches one the library has, apart from case, takes the library's spelling.
+   - A recording saved outside Studio keeps its folder in the browser and is written there when Studio next opens.
+   - The workspace backup's `Library/` keeps the folders.
+   - Also fixed: a rename in the Library Manager removed the old file while the record still read its audio from it, so the browser's copy of the library failed to save until the next rescan.
 8. **Optional extras**
    - [ ] Threshold auto-start (wait for audio above `-40 dB`), short count-in.
 
 ## Decisions (Dec 3, 2026)
 
-- **Workspace folder:** Recordings saved to the library go into `User_Library/Recordings/` (with optional custom subfolders) and are tagged `recorded` plus any user tags. Implemented in step 7; until then they save flat with the tag.
+- **Workspace folder:** Recordings saved to the library go into `User_Library/Recordings/` (with optional custom subfolders) and are tagged `recorded` plus any user tags. Implemented in step 7.
 - **Channel mode:** Default to `Stereo (1+2)` on first use and remember the mode per `deviceId`.
 - **42 s guard:** Soft warning only. Applying a longer cut is allowed; the file enters version history and can be trimmed further in the editor's Trim/Fade tool.
 - **Editor entry point:** `Replace with recording` is its own button in the editor's header, beside the X, not an item in `EditorToolPicker`. Kept after the click-test.
