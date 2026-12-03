@@ -5,6 +5,7 @@ import {
     loadBrowsePoolFromDB, loadUserLibraryFromDB, saveBrowsePoolToDB, saveUserLibraryToDB,
 } from '../../utils/persistence';
 import { claimFileName } from '../../utils/fileName';
+import { matchFolderCase } from '../../utils/libraryFolder';
 import type { RecordedCut } from './RecordModal';
 
 export const RECORDED_ORIGIN = 'Recorded';
@@ -12,7 +13,7 @@ export const RECORDED_ORIGIN = 'Recorded';
 /**
  * A cut as a new file with one version, `Original`. A project file is named like
  * an upload, in capitals without `.wav`; a user library file keeps the cut's
- * file name, which the library folder is keyed by.
+ * file name and folder, which the library folder on disk is keyed by.
  */
 export function fileFromCut(cut: RecordedCut, where: 'project' | 'library', parked: boolean): FileRecord {
     const id = uuidv4();
@@ -32,6 +33,7 @@ export function fileFromCut(cut: RecordedCut, where: 'project' | 'library', park
         isParked: parked,
         origin: RECORDED_ORIGIN,
         tags: cut.tags,
+        ...(where === 'library' && cut.folder ? { folder: cut.folder } : {}),
     };
 }
 
@@ -68,7 +70,8 @@ export async function saveCutToLibraryStore(cut: RecordedCut): Promise<{ library
     const library: UserLibrary = (await loadUserLibraryFromDB()) ?? { files: {}, metadata: {} };
     const taken = new Set(Object.values(library.files).map(f => f.name.toLowerCase()));
     const name = claimFileName(cut.name.replace(/\.wav$/i, ''), taken);
-    const file = { ...fileFromCut({ ...cut, name }, 'library', true), pendingDiskWrite: true };
+    const folder = matchFolderCase(cut.folder ?? '', Object.values(library.files));
+    const file = { ...fileFromCut({ ...cut, name, folder }, 'library', true), pendingDiskWrite: true };
     const next = { ...library, files: { ...library.files, [file.id]: file } };
     await saveUserLibraryToDB(next);
     return { library: next, name };

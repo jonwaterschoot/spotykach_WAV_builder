@@ -18,6 +18,8 @@ import { loadPhoneMode } from '../../mangler/ui/phoneMode';
 import { formatSeconds } from '../../mangler/ui/format';
 import { HARDWARE_MAX_SECONDS } from '../../submission/validate';
 import { claimFileName, sanitizeFileName } from '../../utils/fileName';
+import { LIBRARY_DIR, RECORDINGS_FOLDER, cleanFolder } from '../../utils/libraryFolder';
+import { appStorage } from '../../utils/storageNamespace';
 import { ConfirmModal } from '../ConfirmModal';
 import { ScrubNumber } from '../ScrubNumber';
 import { SmartTagInput } from '../SmartTagInput';
@@ -46,6 +48,8 @@ export interface RecordTarget {
     disabledReason?: string;
     /** A Spotykach slot: a selection over 42 s gets a warning. */
     slot?: boolean;
+    /** The user library: its cuts carry the window's folder. */
+    library?: boolean;
 }
 
 export interface RecordedCut {
@@ -54,6 +58,8 @@ export interface RecordedCut {
     /** A file name ending in `.wav`, unique against `takenNames` and earlier cuts. */
     name: string;
     tags: string[];
+    /** For a library target: the folder under `User_Library/`, cleaned. Empty: the root. */
+    folder?: string;
 }
 
 interface RecordModalProps {
@@ -77,6 +83,9 @@ export const RecordModal = (props: RecordModalProps) =>
 type Phase = 'ready' | 'recording' | 'stopping' | 'cut';
 
 const RECORDED_TAG = 'recorded';
+
+/** The library folder last saved to, `''` for the root. */
+const FOLDER_KEY = 'record_library_folder';
 
 const defaultName = (at: Date) => {
     const p = (n: number) => String(n).padStart(2, '0');
@@ -150,6 +159,7 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
     const [baseName, setBaseName] = useState('');
     const [tags, setTags] = useState<string[]>([RECORDED_TAG]);
     const [tagInput, setTagInput] = useState('');
+    const [folderText, setFolderText] = useState(() => appStorage.getItem(FOLDER_KEY) ?? RECORDINGS_FOLDER);
     const [saved, setSaved] = useState<{ name: string; target: string }[]>([]);
     const [busyTarget, setBusyTarget] = useState<string | null>(null);
     /** Parts saved so far by the busy target. */
@@ -587,6 +597,8 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
         if (!take || busyTarget || blockedBy(target)) return;
         const ranges: TakePart[] = ticked ?? [{ ...selection, atSound: false }];
         const cutTags = Array.from(new Set([...tags, ...parseTags(tagInput)]));
+        const folder = target.library ? cleanFolder(folderText) : undefined;
+        if (folder !== undefined) appStorage.setItem(FOLDER_KEY, folder);
         setBusyTarget(target.id);
         setProgress(ticked ? { done: 0, of: ranges.length } : null);
         setError(null);
@@ -596,7 +608,7 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
                 const name = claimFileName(cleanBase, new Set([...taken, ...savedNames.current]));
                 // A part at a sound starts on a zero crossing: de-click fades only its end.
                 const buffer = await extractCut(take, range.start, range.end, declick, !range.atSound);
-                const where = await onCut(target.id, { buffer, name, tags: cutTags });
+                const where = await onCut(target.id, { buffer, name, tags: cutTags, folder });
                 savedNames.current.add(name.toLowerCase());
                 setSaved(s => [...s, { name, target: where || target.label }]);
                 done++;
@@ -632,6 +644,8 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
 
     const selectionSeconds = take ? (selection.end - selection.start) / take.sampleRate : 0;
     const slotTarget = targets.some(t => t.slot);
+    const libraryTarget = targets.some(t => t.library);
+    const folderShown = cleanFolder(folderText);
     /** Targets that close the window, which take one cut. */
     const singleTargets = targets.filter(t => !t.keepsOpen && !t.disabledReason).map(t => t.label);
     const remaining = limitSeconds - elapsed;
@@ -1050,6 +1064,15 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
                         </div>
                     )}
                 </div>
+                {libraryTarget && (
+                    <label className="space-y-1 text-xs font-bold uppercase tracking-wide text-gray-500">
+                        <span>Library folder</span>
+                        <input value={folderText} onChange={e => setFolderText(e.target.value)} placeholder="Empty: the library's root" className={field} />
+                        <span className="block font-normal normal-case tracking-normal text-gray-500">
+                            The User Library saves into {LIBRARY_DIR}/{folderShown && `${folderShown}/`}
+                        </span>
+                    </label>
+                )}
             </div>
 
             <label className="flex items-center gap-2 text-sm text-gray-300">

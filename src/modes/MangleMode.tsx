@@ -1310,7 +1310,7 @@ export const MangleMode: React.FC<MangleModeProps> = ({ onExitToHub, onEnterStud
     { id: 'sources', label: 'Add to the source pool', primary: true, keepsOpen: true },
     { id: 'slices', label: 'Add to the slice pool', keepsOpen: true },
     // Inside Studio the routes that leave the project are left out.
-    ...(studio ? [] : [{ id: 'library', label: 'Save to User Library', keepsOpen: true }]),
+    ...(studio ? [] : [{ id: 'library', label: 'Save to User Library', keepsOpen: true, library: true }]),
   ], [studio]);
 
   /** Names a cut must not take: the sources' and the user library's. */

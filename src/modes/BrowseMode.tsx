@@ -73,7 +73,7 @@ const poolItemFromCut = (cut: RecordedCut, id: string): PoolItem => {
 
 const RECORD_TARGETS: RecordTarget[] = [
   { id: 'pool', label: 'Add to the temporary pool', primary: true, keepsOpen: true },
-  { id: 'library', label: 'Save to User Library', keepsOpen: true },
+  { id: 'library', label: 'Save to User Library', keepsOpen: true, library: true },
 ];
 
 /** How long a change waits before the pool is written back. */

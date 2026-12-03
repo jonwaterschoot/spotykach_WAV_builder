@@ -72,7 +72,7 @@ import { collapseVersionHistoryOnSave } from './utils/versionHistory';
 import { useProjectSession } from './session/ProjectSession';
 import { useEscapeLayer } from './shell/escapeStack';
 import { appStorage } from './utils/storageNamespace';
-import { LIBRARY_DIR, folderHandle, libraryKey, libraryPath, walkLibrary } from './utils/libraryFolder';
+import { LIBRARY_DIR, folderHandle, libraryKey, libraryPath, matchFolderCase, walkLibrary } from './utils/libraryFolder';
 import { useUsbTransferEnabled } from './lib/usb/flag';
 import { preloadUsb, usbSession, useUsbSession } from './lib/usb/usbSession';
 import { CardSourceBar, type CardSource } from './components/CardSourceBar';
@@ -4888,7 +4888,7 @@ function App({ onExitToHub }: AppProps) {
 
   const recordTargets: RecordTarget[] = (() => {
     if (!recordFrom) return [];
-    const library: RecordTarget = { id: 'library', label: 'Save to User Library', keepsOpen: true };
+    const library: RecordTarget = { id: 'library', label: 'Save to User Library', keepsOpen: true, library: true };
     if (recordFrom.kind === 'library') {
       return [{ ...library, primary: true }, { id: 'pool', label: 'Add to Project Pool', keepsOpen: true }];
     }
@@ -4967,7 +4967,8 @@ function App({ onExitToHub }: AppProps) {
   const handleRecordedCut = async (targetId: string, cut: RecordedCut): Promise<string> => {
     if (targetId === 'replace' && recordFrom?.kind === 'editor') return replaceSlotFile(recordFrom, cut);
     if (targetId === 'library') {
-      const file = fileFromCut(cut, 'library', true);
+      const folder = matchFolderCase(cut.folder ?? '', Object.values(userLibrary.files));
+      const file = fileFromCut({ ...cut, folder }, 'library', true);
       setUserLibrary(prev => ({ ...prev, files: { ...prev.files, [file.id]: file } }));
       return 'User Library';
     }
