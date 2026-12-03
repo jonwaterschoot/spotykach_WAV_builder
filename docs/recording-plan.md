@@ -1,0 +1,205 @@
+# Audio Recording Plan
+
+Dec 3, 2026 · Jon (revised the same day after a review against the code)
+
+## Goal
+
+Add live audio recording across the app so users can capture microphones, audio interfaces, virtual loopback devices, and Chromium tab or desktop audio directly into 48 kHz WAV samples. The main case for this app is resampling: Spotykach out, into an audio interface, recorded, cut, and back into slots.
+
+Core rules:
+- **Chromium desktop first, phones supported.** `getUserMedia()` and `AudioWorklet` work in Chrome and Edge on desktop, Chrome on Android, and Safari on iPhone and iPad (iOS 14.5+; Chrome on iOS uses the same WebKit engine). `getDisplayMedia()` tab and desktop audio is an extra source shown on Chromium desktop only.
+- **One shared Record & Cut window.** Every entry point opens the same modal component instead of adding miniature recorders to individual toolbars or panels.
+- **Never save an untrimmed raw take by accident.** Recordings stay in RAM inside the Record & Cut window. Users extract one or more cuts from a take, and only the cut audio is encoded and written to a slot, pool, or library.
+- **Never lose a take by accident either.** Closing the window, pressing Escape, leaving the page, or a device dropping out never discards a take with no saved cut without asking (see "Take safety").
+- **Separate modules.** The capture engine and modal live under `src/lib/audio/` and `src/components/record/`, not in `App.tsx`. Reuse `sanitizeName` (`src/utils/newProject.ts`), `useEscapeKey` (`src/shell/escapeStack.ts`), `encodeWAV`, `detectHits`, and `SmartTagInput`.
+- **Don't rebuild the editor.** The Record & Cut window picks ranges and extracts them. Fine trimming, fades, normalizing and slicing stay in `WaveformEditor` and `LooseFileEditor`, where they already exist.
+
+## 1. Capture engine (`src/lib/audio/`)
+
+### Sources
+
+- **Input device (`getUserMedia`):** Covers microphones, USB/Thunderbolt audio interfaces, hardware loopback channels, and virtual cables (VB-Cable, BlackHole, PipeWire monitor sources). Remembers the last selected `deviceId` in `appStorage`.
+- **Tab or desktop audio (`getDisplayMedia`, Chromium desktop only):** Opens the browser's share picker with `getDisplayMedia({ video: true, audio: { suppressLocalAudioPlayback: false }, systemAudio: 'include' })`. `systemAudio` is a top-level option, not part of `audio`. Stops the video track right after selection and keeps only the audio track. Tab audio works on every desktop OS. Whole-system audio depends on OS and Chrome version: check current Chrome release notes before writing the OS hint text, and don't ship version numbers we haven't confirmed.
+
+### Permissions and privacy
+
+- Ask for microphone permission only when the user clicks Record or opens the device list, never when the window opens.
+- Call `enumerateDevices()` only after permission is granted. Device labels are empty before that, and listing early adds nothing.
+- Store only `deviceId` and the channel mode per device in `appStorage`. No device labels.
+- Show one line in the window: "Audio stays in this browser until you save a cut."
+
+### Audio pipeline
+
+- **Constraints:** `channelCount: 2`, `echoCancellation: false`, `noiseSuppression: false`, `autoGainControl: false`. Without `channelCount: 2` some devices arrive as mono. Voice processing sums to mono, clips transients, and pumps gain. Check on an iPhone whether Safari honours all three DSP-off constraints.
+- **Channel mode:** `Stereo (1+2)`, `Mono (L)`, `Mono (R)`, `Mono (L+R)`. Default `Stereo (1+2)` on first use, remembered per `deviceId`. A single mic or guitar on input 1 of an interface arrives on the left channel only; `Mono (L)` duplicates it to both sides instead of recording it hard-panned.
+- **Inputs 3 and up:** Chrome generally exposes only the first two channels of a multi-channel interface. The help text says so: route the source to inputs 1/2 or use the interface's loopback/mix channel.
+- **Lossless PCM via `AudioWorklet`:** `audioContext.createMediaStreamSource(stream)` feeds a small `AudioWorkletProcessor` that posts raw float32 chunks. No `MediaRecorder`, which encodes lossy Opus or AAC.
+- **Sample rate:** The `AudioContext` runs at the device's rate (often 44.1 kHz on phones and some interfaces). Each cut is resampled to 48 kHz with `audioProcessor.resample` and encoded with `encodeWAV` (stereo 32-bit float), like every other file in the app. Phones use the same output format.
+- **Phone memory:** In phone mode (`loadPhoneMode()`), the mono channel modes keep only one channel in RAM. The saved cut is still stereo 32-bit float via `encodeWAV`.
+- **Clip indicator:** A peak-hold clip light per channel that stays lit until clicked. The browser can't set the hardware input gain, so the user has to see when they clipped.
+- **Feedback prevention:** Never connect the captured stream to `audioContext.destination` by default. Opt-in monitor toggle for `getUserMedia()` inputs only, off for `getDisplayMedia()`. Monitoring through the browser adds latency; the help text points to the interface's direct monitoring instead.
+
+### Take safety
+
+- **Close guard:** Escape, the X, clicking outside, and "Record new take" ask before discarding a take that has no saved cut. Escape is wired through `useEscapeKey`, so the guard lives in its handler.
+- **Leaving the page:** A `beforeunload` guard is active while a take with no saved cut exists.
+- **Device dropped mid-take:** When the track ends (`ended` event: interface unplugged, share stopped from the browser bar, permission revoked), stop recording, keep what was captured, and open the Cut view with a notice.
+- **Screen lock on phones:** Hold a Screen Wake Lock (`navigator.wakeLock`) while recording. A hidden tab may stop the microphone, especially on iOS; if `visibilitychange` fires mid-take, keep what was captured and show a notice when the tab returns.
+
+### Live waveform and memory budget
+
+- The worklet computes min/max peak pairs per block (about 40 per second) and posts them with the PCM chunks.
+- A `<canvas>` draws the growing waveform, a stereo peak meter, the elapsed time, and a 42 s marker for the Spotykach per-slot limit.
+- Stereo 48 kHz float32 uses about 384 KB/s (23 MB per minute). The take stays as a list of `Float32Array` chunks. Cuts and audition copy only the selected range; the whole take is never joined into one `AudioBuffer`, which would double the peak memory.
+- Soft cap: 5 min on desktop, 2 min in phone mode, with a warning in the last 30 s and auto-stop at the cap.
+
+## 2. The Record & Cut window
+
+All recording happens in one modal (`src/components/record/RecordModal.tsx`) with two states sharing the same waveform area.
+
+### One contract for every host
+
+The modal knows nothing about slots, pools or libraries. The screen that opens it passes a list of save targets, and the modal calls back with each cut:
+
+```ts
+interface RecordTarget { id: string; label: string; primary?: boolean; keepsOpen?: boolean }
+interface RecordedCut { buffer: AudioBuffer; name: string; tags: string[] }
+onCut(target: RecordTarget['id'], cut: RecordedCut): Promise<void>
+```
+
+`buffer` is already 48 kHz. The host encodes it, makes the `FileRecord`, and decides where it goes. That keeps the per-screen wiring to one callback and a target list.
+
+### State A: Ready / Recording
+
+- Source selector (`Input device`, plus `Tab / Desktop Audio` on Chromium desktop).
+- Device dropdown, channel mode, live input meter with clip lights (active before Record so levels can be checked), and the optional monitor toggle.
+- Record / Stop button (Space or R).
+- Live waveform with elapsed time and the 42 s line.
+
+### State B: Cut & Extract (after Stop)
+
+- The take stays in RAM. Nothing is in IndexedDB, the project, or on disk yet.
+- Waveform with zoom, click-to-play, loop audition of the selection, and draggable start/end handles.
+- **Split into hits:** runs `detectHits` (`src/mangler/hits.ts`) on the take and lists each hit as a range. The user unticks the ones to skip and sends the rest to a target in one action. Onsets from `detectHits` already land on zero crossings.
+- **Snap to bars:** with a BPM typed in, the handles snap to bar lengths, using the same bar maths as the editor's loop tools.
+- **De-click:** a single toggle, on by default, that applies a 5 ms fade at both ends of each cut. Longer fades and shaping stay in the editor.
+- Selection length readout with a soft warning above 42 s when the target is a Spotykach slot. Applying is still allowed; the device plays the first 42 s and the file can be trimmed later in the editor.
+- **Multiple cuts from one take:** targets marked `keepsOpen` save the selection and leave the window open, so the user can move the handles and extract the next hit or loop.
+- **Trim-only save rule:** every target encodes only `take[selStart..selEnd]`.
+- **Names:** editable base name (default `Recording YYYY-MM-DD HH-MM`) and `origin: 'Recorded'`. Each cut's name is made unique against the names already in the project pool and user library, not only against earlier cuts from this take. `saveUserLibraryToDirectory()` matches library files by name and deletes files it doesn't expect, so two cuts named the same would overwrite each other on disk.
+- "Record new take" returns to State A, with the close guard.
+
+## 3. Entry points
+
+| Surface | Where Record lives | Primary target | Other targets |
+| :--- | :--- | :--- | :--- |
+| **Studio: empty slot** (`BrowserChoiceModal.tsx`) | Bottom row beside `Sample Mangler` and `Synth` (never remembered by "Remember this choice") | Assign to this slot | Assign to next empty slot; Send to Project Pool; Save to User Library |
+| **Studio: Project Pool** (`FileBrowser.tsx`) | Compact `Record` button in the pool header | Add to Project Pool (`isParked: true`) | Assign to next empty slot; Save to User Library |
+| **Studio: Waveform Editor** (`WaveformEditor.tsx`) | `Replace with recording` button in the editor header, not in `EditorToolPicker` | Replace this slot's file (new `FileRecord`, new `id`) | Send to Project Pool; Save to User Library |
+| **Studio: Sample Browser & Library Manager** (`SampleBrowser.tsx`, `LibraryManager.tsx`) | `Record` button in the `My Library` view and the `LibraryManager` Upload tab | Save to User Library (tags + name) | Add to Project Pool (when opened from Studio) |
+| **Hub: Edit One File** (`EditorMode.tsx`) | `Record audio` button below the dropzone, next to `Open a slot from the Spotykach` | Open in `LooseFileEditor` | Add to Browse Pool |
+| **Browse Samples** (`BrowseMode.tsx`) | `Record` button in the temporary pool header | Add to Browse Pool | Save to User Library (`pendingDiskWrite: true`) |
+| **Sample Mangler** (`MangleMode.tsx`) | `Record` button in the `Sources` station next to local files and packs | Add to Sources | Add to Slices; Save to User Library |
+
+"Assign to next empty slot" fills empty slots in order on the current Spotykach preset and keeps the window open. One long resampling take can fill several slots without reopening the window. When no slot is empty, the target is disabled with the reason as its tooltip.
+
+### Rollout order
+
+Ship the window from the empty slot and the Project Pool first, click-test it, then add the other entry points. Each later entry point is a target list and an `onCut` handler.
+
+### Places intentionally excluded (no duplicates)
+
+- **`SampleBrowser` in `picker` mode (inside Mangler):** Mangler's `Sources` station has the Record button one click up.
+- **Hub screen:** No seventh door. Recording is one click inside Edit One File, Browse Samples, Mangler, and Studio.
+- **`EditorToolPicker`:** Its items are edit tools with an "unapplied changes" state. Replacing the whole file is a different kind of action and gets its own button.
+- **Occupied `SlotCard` buttons:** Replacing an occupied slot goes through the editor's `Replace with recording` button (which shows the replacement warning) or clearing the slot first.
+
+### Editor replacement safety and IDs
+
+When `Replace with recording` is used on an occupied Studio slot:
+- A banner at the top of `RecordModal`: applying replaces the file loaded in this slot.
+- A checkbox **"Keep current file in Project Pool"**, on by default. When the file is used in another slot it stays in the project anyway, and the checkbox is hidden. On apply, the old `FileRecord` gets `isParked: true` and keeps its full version history.
+- The cut always becomes a **new `FileRecord` with a new UUID** and a fresh version history (`Original` = the cut). The slot points to the new `id`. The old file's versions are never overwritten or appended to.
+- In `LooseFileEditor` (Edit One File or Browse pool), the same notice with an option to copy the current loose file to the Browse pool first.
+
+### Phones: in-app recording and the system recorder
+
+In-browser recording works on both Android (Chrome) and iPhone/iPad (Safari, and Chrome on iOS). It is not Android-only.
+
+Compared with a recorder app picked through the file input:
+
+| | In-app (`getUserMedia`) | System recorder app, then pick the file |
+| :--- | :--- | :--- |
+| Quality | Lossless, DSP off where the browser allows it | Usually AAC/m4a, often with gain control and noise suppression |
+| Steps | Record, cut, save in one window | Record, save, switch back, pick the file |
+| iPhone | Works | The file input opens Files; Voice Memos recordings must be shared to Files first |
+| Long takes, screen off | Stops when the tab is hidden or the phone locks | Keeps recording |
+| Memory | Capped at 2 min in phone mode | Limited only by storage |
+
+In-app recording is the default on phones. The `<input type="file" accept="audio/*">` inputs in Mangler, Edit One File and Browse stay as they are, for long takes and field recordings. The Record window's help text on phones says: "For takes longer than 2 minutes or with the screen off, use your phone's recorder app and open the file here."
+
+Check on real devices before shipping phone support:
+- iPhone: DSP-off constraints honoured; mono or stereo from the built-in mic; playback volume while the mic is open (iOS switches the audio session and can lower output); a USB-C interface shows up as an input.
+- Android: the take survives a screen lock with the wake lock held; a USB audio interface shows up as an input.
+- Both: a phone call or another app taking the mic mid-take ends the track and lands in the Cut view with what was recorded.
+
+## 4. Saving to User Library, tags, and workspace folders
+
+Today, `saveUserLibraryToDirectory()` in `src/utils/exportUtils.ts` writes files flat inside `<workFolder>/User_Library/`, matches them by file name, deletes files it doesn't expect, and skips subdirectories (`entry.kind !== 'file'`). Organization inside `My Library` in `SampleBrowser.tsx` relies on `FileRecord.tags`.
+
+### Phase 1: User Library with tags (no storage changes)
+
+- When saving a cut to User Library, show the editable name and `SmartTagInput` pre-filled with the `recorded` tag.
+- Inside Studio, update `userLibrary` state and write to `<workFolder>/User_Library/` on the normal library save cycle.
+- Outside Studio (Browse mode, Mangler, Edit One File), write to the IndexedDB `user-library` store with `pendingDiskWrite: true` (the path `saveResultsToLibrary` in `src/mangler/save.ts` already uses). Studio writes the file to `<workFolder>/User_Library/` the next time it opens.
+- Names are unique across the library (see "Names" above).
+
+### Phase 2: `User_Library/Recordings/` subfolders (separate step, after recording ships)
+
+Save recordings under `<workFolder>/User_Library/Recordings/` (with an optional custom subfolder under `User_Library/`), keeping the `recorded` tag and any custom tags.
+
+This changes how every library file is identified, not only recordings, so it gets its own step branch and click-test. Recording does not depend on it; until it lands, recordings save flat with the `recorded` tag.
+
+Required changes:
+- `saveUserLibraryToDirectory()`: resolve nested paths (`Recordings/file.wav`), create subdirectories as needed, and walk subdirectories when pruning instead of skipping them.
+- `LibrarySyncModal.tsx`, Smart Scan in `App.tsx`, and `LibraryManager.tsx`: walk `User_Library/` recursively and key files by their path under `User_Library/` instead of by file name.
+- Anything else that matches library files by name: find every place before starting, including project files and backups.
+- Existing flat files at the root of `User_Library/` stay valid with no migration.
+
+## 5. Implementation steps
+
+One step branch each, click-tested before the next.
+
+1. **Capture engine and window**
+   - [ ] `src/lib/audio/recorderWorklet.ts` and `src/lib/audio/audioRecorder.ts`: `getUserMedia`, device list after permission, channel mode, DSP-off constraints, peak stream, chunked take, range copy, resample to 48 kHz.
+   - [ ] `src/components/record/RecordModal.tsx`: target/`onCut` contract, device picker, meter with clip lights, live waveform with 42 s line, Cut view with handles and audition, de-click toggle, unique naming, RAM cap, take safety (close guard, `beforeunload`, track `ended`, wake lock).
+2. **Studio: empty slot and Project Pool**
+   - [ ] `Record` in `BrowserChoiceModal.tsx` and the `FileBrowser.tsx` pool header, with "Assign to next empty slot", Pool and Library targets.
+3. **Studio: editor and library**
+   - [ ] `Replace with recording` in `WaveformEditor.tsx`, with the replacement banner, "Keep current file in Project Pool", and the new `FileRecord` ID.
+   - [ ] `Record` in `SampleBrowser.tsx` (`My Library`) and `LibraryManager.tsx` (Upload tab), with `recorded` + custom tags.
+4. **Standalone modes and Mangler**
+   - [ ] `Record audio` in `EditorMode.tsx` (opens the cut in `LooseFileEditor` or adds it to the Browse pool), with replacement in `LooseFileEditor`.
+   - [ ] `Record` in `MangleMode.tsx` (`Sources` station: Add to Sources / Add to Slices; mono RAM in phone mode). No button in `SampleBrowser` `picker` mode.
+   - [ ] `Record` in `BrowseMode.tsx` (temporary pool, optional User Library save via `pendingDiskWrite`).
+   - [ ] Phone checks from "Phones" above, on an iPhone and an Android phone.
+5. **Faster cutting**
+   - [ ] "Split into hits" with `detectHits`.
+   - [ ] "Snap to bars" with a BPM field.
+6. **Tab / Desktop Audio**
+   - [ ] `getDisplayMedia` source on Chromium desktop, with OS hints confirmed against current Chrome release notes.
+7. **`User_Library/` subfolders** (independent of recording)
+   - [ ] Recursive library support (section 4, phase 2) and `User_Library/Recordings/` as the default for recordings.
+8. **Optional extras**
+   - [ ] Threshold auto-start (wait for audio above `-40 dB`), short count-in.
+
+## Decisions (Dec 3, 2026)
+
+- **Workspace folder:** Recordings saved to the library go into `User_Library/Recordings/` (with optional custom subfolders) and are tagged `recorded` plus any user tags. Implemented in step 7; until then they save flat with the tag.
+- **Channel mode:** Default to `Stereo (1+2)` on first use and remember the mode per `deviceId`.
+- **42 s guard:** Soft warning only. Applying a longer cut is allowed; the file enters version history and can be trimmed further in the editor's Trim/Fade tool.
+
+## Open questions
+
+- **Phones:** In-app recording as the default with the file input kept for long takes (as written above), or file input only on phones?
+- **Editor entry point:** `Replace with recording` as its own header button (as written above), or keep it inside `EditorToolPicker`?
