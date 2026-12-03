@@ -1,7 +1,7 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AudioWaveform, Check, ChevronDown, ChevronLeft, ChevronUp, Database, Download, FilePlus,
-  FileStack, FolderPlus, GripVertical, HardDrive, Layers, Loader, Pause, Play, Send, Trash2, Upload, Usb, X,
+  FileStack, FolderPlus, GripVertical, HardDrive, Layers, Loader, Mic, Pause, Play, Send, Trash2, Upload, Usb, X,
 } from 'lucide-react';
 import { audioEngine } from '../lib/audio/audioEngine';
 import {
@@ -14,6 +14,8 @@ import {
   saveBrowsePoolCopiesToDB, saveBrowsePoolToDB,
 } from '../utils/persistence';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { RecordModal, type RecordedCut, type RecordTarget } from '../components/record/RecordModal';
+import { looseFromCut, saveCutToLibraryStore } from '../components/record/recordedFile';
 import { ExportProgressModal } from '../components/ExportProgressModal';
 import { Toast } from '../components/Toast';
 import { useToasts } from '../shell/useToasts';
@@ -53,6 +55,26 @@ interface PoolItem extends DetachedSample {
   originalBlob: Blob;
   originalDuration: number;
 }
+
+/** A recording, pooled as it was cut. */
+const poolItemFromCut = (cut: RecordedCut, id: string): PoolItem => {
+  const loose = looseFromCut(cut);
+  return {
+    id,
+    name: stripExtension(loose.name),
+    fileName: loose.name,
+    blob: loose.blob,
+    originalBlob: loose.blob,
+    duration: loose.duration,
+    originalDuration: loose.duration,
+    origin: loose.origin,
+  };
+};
+
+const RECORD_TARGETS: RecordTarget[] = [
+  { id: 'pool', label: 'Add to the temporary pool', primary: true, keepsOpen: true },
+  { id: 'library', label: 'Save to User Library', keepsOpen: true },
+];
 
 /** How long a change waits before the pool is written back. */
 const POOL_SAVE_DEBOUNCE_MS = 600;
@@ -223,6 +245,7 @@ export const BrowseMode: React.FC<BrowseModeProps> = ({ onExitToHub, onEnterStud
   const [createdProject, setCreatedProject] = useState<string | null>(null);
   /** The card dialog, sending the pool straight onto the Spotykach. */
   const [sendOpen, setSendOpen] = useState(false);
+  const [recordOpen, setRecordOpen] = useState(false);
 
   // The workspace step between the name and the picker — round 4. `pendingName` is
   // the project waiting on that answer; `knownWorkspace` is the folder the app has
@@ -765,6 +788,39 @@ export const BrowseMode: React.FC<BrowseModeProps> = ({ onExitToHub, onEnterStud
     )));
   }, [dropPlayRequestFor]);
 
+  /**
+   * The editor's Replace with recording: the cut takes the entry's place in the
+   * pool, so its slot on the grid. A kept file moves to the end of the pool.
+   */
+  const replaceWithCut = useCallback((id: string, cut: RecordedCut, keep: boolean) => {
+    dropPlayRequestFor(id);
+    const item = poolItemFromCut(cut, newId());
+    setPool(prev => {
+      const at = prev.findIndex(p => p.id === id);
+      if (at < 0) return [...prev, item];
+      const next = [...prev];
+      next[at] = item;
+      return keep ? [...next, prev[at]] : next;
+    });
+    setEditingId(item.id);
+  }, [dropPlayRequestFor]);
+
+  const saveCut = useCallback(async (target: string, cut: RecordedCut) => {
+    if (target === 'library') {
+      const { library, name } = await saveCutToLibraryStore(cut);
+      setUserLibrary(library);
+      return name === cut.name ? 'the user library' : `the user library, as ${name}`;
+    }
+    setPool(prev => [...prev, poolItemFromCut(cut, newId())]);
+    return 'the temporary pool';
+  }, []);
+
+  /** Names a cut must not take: the pool's and the user library's. */
+  const recordTakenNames = useMemo(() => [
+    ...pool.map(item => item.fileName || `${item.name}.wav`),
+    ...Object.values(userLibrary?.files ?? {}).map(f => f.name),
+  ], [pool, userLibrary]);
+
   /** One file straight out of the pool — no ZIP, no grid. */
   const downloadOne = async (item: PoolItem) => {
     const { exportSingleFile } = await import('../utils/exportUtils');
@@ -1082,8 +1138,8 @@ export const BrowseMode: React.FC<BrowseModeProps> = ({ onExitToHub, onEnterStud
               hostPlayback={playRequest}
               onPlaybackChange={handlePlaybackChange}
               onLocateInPool={locateInPool}
-              // The editor opens over Browse with a transport of its own.
-              forceStop={!!editingId}
+              // The editor and the Record window open over Browse with a transport of their own.
+              forceStop={!!editingId || recordOpen}
               addedPaths={pooledPaths}
               userLibrary={userLibrary}
               onRemoteBulkImport={(samples, _target, origin, license) => addManyToPool(samples, origin, license)}
@@ -1154,7 +1210,7 @@ export const BrowseMode: React.FC<BrowseModeProps> = ({ onExitToHub, onEnterStud
                 <button
                   onClick={() => fileInputRef.current?.click()}
                   disabled={isAddingFiles}
-                  className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider
+                  className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider whitespace-nowrap
                     text-synthux-green hover:bg-synthux-green/10 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                   title="Add audio files from your computer, or drop them anywhere on this column"
                 >
@@ -1163,6 +1219,15 @@ export const BrowseMode: React.FC<BrowseModeProps> = ({ onExitToHub, onEnterStud
                     : <FilePlus size={12} />}
                   Add files
                 </button>
+                {/* An icon, as in Studio's pool. Below 1280 px wide the title still wraps once Empty pool shows. */}
+                <button
+                  onClick={() => setRecordOpen(true)}
+                  aria-label="Record"
+                  className="p-1 rounded text-synthux-red hover:bg-synthux-red/10 transition-colors"
+                  title="Record from a microphone or an audio interface, then cut what goes in the pool"
+                >
+                  <Mic size={14} />
+                </button>
                 {/*
                   * The way out. A refresh used to be it — the pool is now kept, so
                   * this is the only thing that empties it, and it says so.
@@ -1170,7 +1235,7 @@ export const BrowseMode: React.FC<BrowseModeProps> = ({ onExitToHub, onEnterStud
                 {pool.length > 0 && (
                   <button
                     onClick={() => setConfirmClear(true)}
-                    className="px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-colors"
+                    className="px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider whitespace-nowrap text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-colors"
                     title="Empty the pool and forget its edits"
                   >
                     Empty pool
@@ -1510,9 +1575,21 @@ export const BrowseMode: React.FC<BrowseModeProps> = ({ onExitToHub, onEnterStud
             subtitle={`Editing ${editingItem.name}. "Save to temporary pool" puts the edit back in the pool, where Send to Spotykach, the downloads and the project build pick it up.`}
             onEdited={({ blob, duration, name }) => applyEdit(editingItem.id, blob, duration, name)}
             onClose={() => setEditingId(null)}
+            recording={{
+              onReplace: (cut, keep) => replaceWithCut(editingItem.id, cut, keep),
+              takenNames: recordTakenNames,
+            }}
           />
         </Suspense>
       )}
+
+      <RecordModal
+        isOpen={recordOpen}
+        onClose={() => setRecordOpen(false)}
+        targets={RECORD_TARGETS}
+        onCut={saveCut}
+        takenNames={recordTakenNames}
+      />
 
       <ExportProgressModal
         isOpen={showExportProgress}

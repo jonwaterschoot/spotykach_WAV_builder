@@ -1,7 +1,10 @@
 import { v4 as uuidv4 } from 'uuid';
-import type { FileRecord } from '../../types';
+import type { FileRecord, UserLibrary } from '../../types';
 import { encodeWAV } from '../../lib/audio/wavEncoder';
-import { loadBrowsePoolFromDB, saveBrowsePoolToDB } from '../../utils/persistence';
+import {
+    loadBrowsePoolFromDB, loadUserLibraryFromDB, saveBrowsePoolToDB, saveUserLibraryToDB,
+} from '../../utils/persistence';
+import { claimFileName } from '../../utils/fileName';
 import type { RecordedCut } from './RecordModal';
 
 export const RECORDED_ORIGIN = 'Recorded';
@@ -54,4 +57,19 @@ export async function addCutToBrowsePoolStore(cut: RecordedCut): Promise<void> {
         original: loose.blob,
         current: loose.blob,
     }]);
+}
+
+/**
+ * Into the user library store, outside Studio. Studio writes `pendingDiskWrite`
+ * files into `User_Library/` the next time it opens. The name is made unique
+ * against the store as it is now. Returns the library and the name used.
+ */
+export async function saveCutToLibraryStore(cut: RecordedCut): Promise<{ library: UserLibrary; name: string }> {
+    const library: UserLibrary = (await loadUserLibraryFromDB()) ?? { files: {}, metadata: {} };
+    const taken = new Set(Object.values(library.files).map(f => f.name.toLowerCase()));
+    const name = claimFileName(cut.name.replace(/\.wav$/i, ''), taken);
+    const file = { ...fileFromCut({ ...cut, name }, 'library', true), pendingDiskWrite: true };
+    const next = { ...library, files: { ...library.files, [file.id]: file } };
+    await saveUserLibraryToDB(next);
+    return { library: next, name };
 }
