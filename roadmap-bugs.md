@@ -25,14 +25,16 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 - [ ] Audio recording → [recording-plan.md](docs/recording-plan.md)
   - [x] Steps 1 to 3, the window and Studio: done on `feature/record-window`, `feature/record-studio` and `feature/record-editor-library`. Tested Dec 3: works as intended, and Replace with recording stays in the editor's header.
   - [x] Step 4, Edit One File, Browse and the Sample Mangler: done on `feature/record-standalone`. Tested Dec 3: works as intended, Browse's pool header included. Phones not tried, none at hand; a narrow browser window looks right.
-  - [ ] Step 5, Split into parts and Snap to bars: done on `feature/record-faster-cutting`, not click-tested. Click-test in Chrome, on a take of a few phrases with pauses between them, and on a drum loop:
-    - Split into parts, At sounds: up to 2, 4, 8, 16 or a typed count; the parts start after the pauses, the first at the first sound; each part's play button, the strip under the waveform
-    - Equal: the count divides the selection; snapped to whole bars at a BPM, 2 or 4 parts are whole bars and the panel says how many
-    - untick a few, then a target that keeps the window open (Add to Project Pool, Add to the temporary pool): one file per ticked part, named -2, -3 on; the attacks stay sharp with De-click on
-    - from an empty slot, Assign to next empty slot with several parts fills the slots in turn; with more parts than empty slots, the error says how many were saved and the rest stay ticked
-    - Assign to this slot, Open in the editor and Replace are greyed out with several parts ticked, and work with one
-    - Snap to bars: a BPM makes the selection whole bars from its start; dragging either handle, or drawing a new selection, lands on bars; the bar lines and the count show; an empty field frees the handles
-    - typing in the BPM field or the parts count doesn't record (R) or play (Space)
+  - [x] Step 5, Split into parts and Snap to bars: done on `feature/record-faster-cutting`. Tested Dec 3: works as intended.
+  - [ ] Part markers by hand: done on `feature/record-part-markers` (stacked on step 5), not click-tested. Click-test in Chrome, after Split into parts:
+    - drag a marker: the split turns Custom, an unticked part stays unticked, and a marker stops at its neighbours and short of the end
+    - double-click the waveform adds a marker, double-click a marker removes it; a part's × joins it with the one before; the first marker stays
+    - M while playing marks the playhead, with or without parts shown
+    - At sounds or Equal, then Custom again: the markers you set come back
+    - at a BPM, a dragged or added marker lands on a bar line
+    - where a marker sits on the selection's start or end, the handle still drags from the top strip
+    - Split the selection again in Custom keeps the markers inside the new selection
+    - saving gives one file per ticked part, as before
 - [ ] The empty slot's choice without Synth: done on `chore/slot-choice-no-synth` (stacked on step 4, under step 5), not click-tested. Click-test: an empty slot shows Sample Mangler and Record in the bottom row; Sample Mangler opens where the Mangler was left, and a synth take there still offers into the slot.
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
@@ -59,7 +61,7 @@ Details and line references: [docs/optimization-plan.md](docs/optimization-plan.
 ## Ideas
 
 - **Editor:** stereo tools. Auto-save in place of Save, which needs undo and history first. Where a file came from (its pack, an import, a card) in an info block, in the header or above History.
-- **Audio recording:** steps 6 to 8 after step 5's click-test (tab audio, `User_Library/` subfolders, threshold start), and the phone checks when a phone is at hand. → [recording-plan.md](docs/recording-plan.md)
+- **Audio recording:** steps 6 to 8 after the part markers' click-test (tab audio, `User_Library/` subfolders, threshold start), and the phone checks when a phone is at hand. → [recording-plan.md](docs/recording-plan.md)
 - **SD card:** import only new files. More than one project per card: ask Vlad first, and `'SK'` is hardcoded in 8 files. Project title in `config.txt`: waiting on whether the firmware accepts unknown keys. Prepare (erase) a card.
 - **Backup and projects:** a restore path, a backup reminder, cleanup as presets, remove the library → SD sync button, rename the old mirror states, recent projects and a File menu.
 - **Library:** an intro on the Upload tab.

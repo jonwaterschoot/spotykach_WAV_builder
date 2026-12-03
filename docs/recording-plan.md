@@ -80,7 +80,7 @@ onCut(target: RecordTarget['id'], cut: RecordedCut): Promise<string | void>
 
 - The take stays in RAM. Nothing is in IndexedDB, the project, or on disk yet.
 - Waveform with zoom, click-to-play, loop audition of the selection, and draggable start/end handles.
-- **Split into parts:** cuts the selection into a chosen number of parts, at sounds or of equal length, and lists them. At sounds, `detectHits` (`src/mangler/hits.ts`) finds where sounds start, on zero crossings. The user unticks the parts to skip and sends the rest to a target in one action.
+- **Split into parts:** cuts the selection into a chosen number of parts, at sounds or of equal length, or at markers placed by hand, and lists them. At sounds, `detectHits` (`src/mangler/hits.ts`) finds where sounds start, on zero crossings. The user unticks the parts to skip and sends the rest to a target in one action.
 - **Snap to bars:** with a BPM typed in, the handles snap to bar lengths, using the same bar maths as the editor's loop tools.
 - **De-click:** a single toggle, on by default, that applies a 5 ms fade at both ends of each cut. Longer fades and shaping stay in the editor.
 - Selection length readout with a soft warning above 42 s when the target is a Spotykach slot. Applying is still allowed; the device plays the first 42 s and the file can be trimmed later in the editor.
@@ -218,8 +218,9 @@ One step branch each, click-tested before the next.
 5. **Faster cutting**
    - [x] "Split into parts", at sounds with `detectHits`, or of equal length.
    - [x] "Snap to bars" with a BPM field.
+   - [x] Part markers placed by hand (added Dec 3).
 
-   **Done on `feature/record-faster-cutting`** (`ffceebb`, `6a1b506`, `44dabc3`), stacked on `chore/slot-choice-no-synth` (`65f0c88`, the empty slot's choice without Synth), which is stacked on step 4's branch. Not click-tested. Checked in headless Chrome with its fake microphone, whose test tone beeps every half second: up to 4 parts at sounds gave 4 and up to 16 gave the 9 beeps, a typed 7 gave 7 equal parts, 4 equal parts of 4 bars at 240 BPM were a bar each, 4 parts filled 4 Studio slots in one click, single-cut targets were greyed out with several parts ticked, and every snapped drag at 240 BPM landed on bars. Where it went past or short of the step:
+   **Done on `feature/record-faster-cutting`** (`ffceebb`, `6a1b506`, `44dabc3`), stacked on `chore/slot-choice-no-synth` (`65f0c88`, the empty slot's choice without Synth), which is stacked on step 4's branch. Tested Dec 3: works as intended. Checked in headless Chrome with its fake microphone, whose test tone beeps every half second: up to 4 parts at sounds gave 4 and up to 16 gave the 9 beeps, a typed 7 gave 7 equal parts, 4 equal parts of 4 bars at 240 BPM were a bar each, 4 parts filled 4 Studio slots in one click, single-cut targets were greyed out with several parts ticked, and every snapped drag at 240 BPM landed on bars. Where it went past or short of the step:
    - Split into hits became Split into parts on Dec 3: single hits are seldom what a Spotykach slot or the library wants, and a take of 85 hits would make 85 files. The count is chosen as in the editor's slicer: 2, 4, 8, 16, or typed up to 64.
    - At sounds, the first part starts at the first sound, so the silence before it is left out. The others start where a sound starts after the longest pauses, the clearest attack first among equal pauses, so a take of phrases splits into phrases. Fewer sounds than asked give fewer parts.
    - Equal parts divide the selection evenly and show their length, in bars with a BPM. Snapped to whole bars, a count that divides them gives parts of whole bars.
@@ -232,6 +233,15 @@ One step branch each, click-tested before the next.
    - Studio's Assign to next empty slot remembers the slots it filled while the window is open. Without that, a run of parts saved in one click would all look up the same slot.
    - In the Mangler each part becomes its own source and slice. The Mangler's own hits dialog on a source keeps one source with many slices.
    - Snap to bars fits the length, not the position: the start stays where it is put, and a dragged handle lands whole bars of 4/4 from the other one. The BPM is typed, not detected, and isn't kept between windows.
+
+   **Part markers done on `feature/record-part-markers`** (`6dcf3c2`), stacked on step 5. Not click-tested. Checked in headless Chrome with the fake microphone: M twice while playing split the take at both points, a dragged marker kept its part unticked, double-clicks added and removed markers, a part's × joined it to the one before, Custom came back after At sounds, a marker dragged at 240 BPM landed on a bar, and the top strip still moved the selection's start where a marker sat on it. How it works:
+   - Custom is a third way to split, next to At sounds and Equal. Any marker edit turns the split Custom, and Custom keeps those markers while the other two are looked at. Splitting the selection again in Custom keeps the markers inside it.
+   - Drag a marker to move it, double-click to add or remove one, as in the editor's slicer. M while playing marks the playhead, and with no parts shown it splits the selection there.
+   - The first marker can't be removed: it is where the parts begin. Untick a part to leave it out; unticking the last stands in for an end marker.
+   - A marker stays at least 20 ms from its neighbours and from the end. With a BPM it lands on bar lines counted from the start of the split.
+   - Below the top 16 px a marker is grabbed before the selection's handles. In that strip, where the handles' squares are drawn, the handles win.
+   - A marker moved or added by hand is off a zero crossing, so de-click fades its part at both ends.
+   - A double-click on the waveform also plays from there, as every click does.
 6. **Tab / Desktop Audio**
    - [ ] `getDisplayMedia` source on Chromium desktop, with OS hints confirmed against current Chrome release notes.
 7. **`User_Library/` subfolders** (independent of recording)
