@@ -189,8 +189,16 @@ One step branch each, click-tested before the next.
    - Add to Project Pool keeps the window open too. Only Assign to this slot closes it.
    - Project files are named like uploads (capitals, no `.wav`); library files keep the cut's file name. A cut's name is unique against both.
 3. **Studio: editor and library**
-   - [ ] `Replace with recording` in `WaveformEditor.tsx`, with the replacement banner, "Keep current file in Project Pool", and the new `FileRecord` ID.
-   - [ ] `Record` in `SampleBrowser.tsx` (`My Library`) and `LibraryManager.tsx` (Upload tab), with `recorded` + custom tags.
+   - [x] `Replace with recording` in `WaveformEditor.tsx`, with the replacement banner, "Keep current file in Project Pool", and the new `FileRecord` ID.
+   - [x] `Record` in `SampleBrowser.tsx` (`My Library`) and `LibraryManager.tsx` (Upload tab), with `recorded` + custom tags.
+
+   **Done on `feature/record-editor-library`** (`38e7f1b`, `43567ba`, `356810c`), stacked on step 2's branch, not click-tested. Checked in headless Chrome with its fake microphone: two replacements (Keep on, then cleared), and a cut into the library from each library entry point. Where it went past or short of the step:
+   - The button is in the editor's header, as written above. The open question on it stays open until the click-test.
+   - `RecordModal` takes a `banner` from the host; [`ReplaceNotice.tsx`](../src/components/record/ReplaceNotice.tsx) is the editor's. With Keep cleared it says the file and its versions leave the project. It also says when the editor has unsaved edits, which are lost.
+   - Playback in the editor fades out before the window opens; the browser's and the Library Manager's previews stop.
+   - The editor reopens on the new file (`key` on the file's id), so no edit state carries over from the old one.
+   - The browser calls `My Library` "Curated Library". Record sits in its banner, where a pack has Copy link.
+   - After a click on a checkbox (Monitor, De-click, Keep), R didn't record and Space toggled the box. Fixed for every host.
 4. **Standalone modes and Mangler**
    - [ ] `Record audio` in `EditorMode.tsx` (opens the cut in `LooseFileEditor` or adds it to the Browse pool), with replacement in `LooseFileEditor`.
    - [ ] `Record` in `MangleMode.tsx` (`Sources` station: Add to Sources / Add to Slices; mono RAM in phone mode). No button in `SampleBrowser` `picker` mode.
