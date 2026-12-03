@@ -262,7 +262,7 @@ One step branch each, click-tested before the next.
 7. **`User_Library/` subfolders** (independent of recording)
    - [x] Recursive library support (section 4, phase 2) and `User_Library/Recordings/` as the default for recordings.
 
-   **Done on `feature/library-subfolders`** (`385ad85`), from main. Not click-tested. Checked in headless Chrome with the browser's private file system (OPFS) as the work folder:
+   **Done on `feature/library-subfolders`** (`385ad85`), from main. Tested Dec 3: all works. Checked in headless Chrome with the browser's private file system (OPFS) as the work folder:
    - files two subfolders deep were read with their folders
    - cuts were saved into `Recordings/`, into `recordings\takes` (which joined `Recordings/takes`) and at the root
    - a file put there mid-session survived the next save
@@ -283,7 +283,7 @@ One step branch each, click-tested before the next.
    - [x] Threshold auto-start (wait for audio above `-40 dB`).
    - [ ] Short count-in. Not asked for.
 
-   **Start at sound done on `feature/record-threshold-start`** (`ac775a1`), stacked on step 7. Not click-tested. Checked in headless Chrome, with the microphone swapped for a stream the test fed:
+   **Start at sound done on `feature/record-threshold-start`** (`ac775a1`), stacked on step 7. Tested Dec 3: all works. Checked in headless Chrome, with the microphone swapped for a stream the test fed:
    - R waited through silence, and R again went back to Ready with no message
    - a tone at -46 dB didn't start the take, one at -26 dB did
    - the first sound sat about 0.3 s into the take

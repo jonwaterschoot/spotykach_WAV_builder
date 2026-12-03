@@ -28,18 +28,8 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
   - [x] Step 5, Split into parts and Snap to bars: done on `feature/record-faster-cutting`. Tested Dec 3: works as intended.
   - [x] Part markers by hand: done on `feature/record-part-markers`. Tested Dec 3: all works.
   - [x] Step 6, Tab or screen: done on `feature/record-tab-audio`. Tested Dec 3 on Windows: works as intended.
-  - [ ] Step 7, `User_Library/` subfolders: done on `feature/library-subfolders`, not click-tested. Also fixes the SD library backup push deleting the backup's other files. Click-test with a work folder connected:
-    - Save a recording to the User Library from Studio: it lands in `User_Library/Recordings/`. The Library folder field remembers a change, and an empty field saves at the root.
-    - Save one from Browse or the Mangler: it lands in its folder the next time Studio opens.
-    - Move a library file into a subfolder in Explorer, then Rescan Folder in the Library Manager: same file, tags kept, its folder shown in the list.
-    - Sample Browser, Curated Library: the files are grouped by folder.
-    - Rename a file that sits in a subfolder: it is renamed in place.
-    - Library sync with a backup folder: the paths show, and a push keeps the backup files it doesn't push.
-    - Workspace backup: `Library/` keeps the folders.
-  - [ ] Step 8, Start at sound: done on `feature/record-threshold-start`, stacked on step 7, not click-tested. Click-test:
-    - Tick Start at sound: the meter shows a line at -40 dB. Press R: Waiting for a sound. Play something: the take starts, with the first sound about 0.25 s in.
-    - R while waiting goes back to Ready. The X closes the window without asking.
-    - Tab or screen: tick it, press R, switch to the shared tab and press play there. The take starts at the sound.
+  - [x] Step 7, `User_Library/` subfolders: done on `feature/library-subfolders`. Also fixes the SD library backup push deleting the backup's other files. Tested Dec 3: all works.
+  - [x] Step 8, Start at sound: done on `feature/record-threshold-start`. Tested Dec 3: all works.
 - [x] The empty slot's choice without Synth: done on `chore/slot-choice-no-synth`. Tested Dec 3: the choice looks right with Sample Mangler and Record.
 - [ ] The empty slot always asks: done on `chore/slot-choice-always-ask`, merged with the recording stack on Dec 3 before a click-test, as asked. Click-test: an empty slot shows the choice every time, also for someone who had ticked Remember this choice; Settings (System) and the Library Manager's settings tab no longer offer a browser choice reset.
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
