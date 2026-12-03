@@ -4,6 +4,69 @@
 
 ---
 
+## [4.7.0] - 2026-12-03
+
+Recording: record from an audio input, a tab or the screen, cut the take into samples and
+save them where you started. The [news post](public/news/4.7.0-recording.md) has the short
+version.
+
+### Added
+
+- **Record window.** Opens from Record in an empty slot's choice, the Project Pool header,
+  the Sample Browser's Curated Library, the Library Manager's Upload tab, Edit One File,
+  Browse's pool and the Sample Mangler's source pool. It records the input as it comes in,
+  lossless, with the browser's voice processing off: Stereo, Mono (L), Mono (R) or
+  Mono (L+R), remembered per input. A meter with CLIP lights that stay lit until clicked,
+  an optional Monitor, and a live waveform with the 42 s line. Space or R records and
+  stops. Takes stop at 5 minutes, 2 in phone mode, and stay in the browser until a cut is
+  saved. An input that is unplugged or taken by a call stops the take and keeps it.
+- **Cut and save.** Drag a selection, play it on a loop, zoom, then name and tag the cut
+  (`recorded` is added). De-click fades 5 ms at both ends. Each place offers its own
+  targets, such as Assign to this slot, Assign to next empty slot, Send to Project Pool and
+  Save to User Library, and most keep the window open for the next cut. Closing a take
+  with no saved cut asks first.
+- **Replace with recording** in the editor's header, in Studio, Edit One File and Browse.
+  The cut becomes a new file in the slot's or the pool entry's place. The replaced file
+  stays in the pool unless you clear *Keep it*, and its history is never written to.
+- **Snap to bars.** Type a BPM and the selection becomes whole bars of 4/4. A dragged
+  handle lands whole bars from the other one.
+- **Split into parts.** Cuts the selection into 2 to 64 parts: *At sounds*, after the
+  longest pauses, so a take of phrases splits into phrases; *Equal*, with the length in
+  bars at a BPM; or *Custom*, at markers you drag, double-click or set with M while
+  playing. Each target saves the ticked parts, one file each.
+- **Tab or screen** as the source, on a computer: records only the audio of a shared tab
+  or screen. A whole screen carries system audio on Windows and ChromeOS, on a Mac only
+  with recent Chrome and macOS, and not on Linux. This app's own tab can't be shared.
+- **Start at sound.** Record waits until the input reaches -40 dB, marked on the meter,
+  and the take keeps the 0.25 s before it.
+- **User Library subfolders.** The library reads `User_Library/` with its subfolders. The
+  Library Manager, Recover, Rename, the SD backup compare, the ZIP and the workspace backup
+  keep each file's folder, and the Sample Browser groups library files by folder. A file
+  moved to another folder outside the app keeps its tags at the next rescan.
+- **Recordings saved to the library go to `User_Library/Recordings/`,** or to the folder
+  typed in the Record window's Library folder field. Empty saves at the library's root.
+
+### Changed
+
+- **An empty slot always asks how to fill it**: App Sample Browser, OS File Browser,
+  Sample Mangler or Record. *Remember this choice* and its resets in Settings and the
+  Library Manager are gone.
+- **The empty slot's choice no longer offers Synth.** The Synth station is one click
+  inside the Sample Mangler, which an empty slot still opens.
+
+### Fixed
+
+- **Library backup to SD: a push deleted every backup file it didn't push.** A save to a
+  `User_Library/` folder now deletes only a file you removed or renamed in the app.
+- **Library Manager: after a rename, the library stopped saving in the browser** until the
+  next rescan. A rename that changes only the case no longer deletes the file on Windows
+  and macOS.
+- **Studio no longer hangs on its spinner** when the stored work folder can't be looked
+  up. After 5 s it shows the setup screen.
+- **Sample Mangler: durations past a minute read 1:60.** 119.6 s now reads 2:00.
+
+---
+
 ## [4.6.1] - 2026-11-27
 
 ### Fixed

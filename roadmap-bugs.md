@@ -22,15 +22,6 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 
 **Other**
 - [ ] Studio stuck on its spinner after a reload: fixed on `fix/studio-restore-spinner`, not click-tested. With a work folder connected, reload `/#/studio` a few times: Studio opens. The hang itself only reproduced with a faked IndexedDB, so the real check is that it doesn't come back.
-- [ ] Audio recording → [recording-plan.md](docs/recording-plan.md)
-  - [x] Steps 1 to 3, the window and Studio: done on `feature/record-window`, `feature/record-studio` and `feature/record-editor-library`. Tested Dec 3: works as intended, and Replace with recording stays in the editor's header.
-  - [x] Step 4, Edit One File, Browse and the Sample Mangler: done on `feature/record-standalone`. Tested Dec 3: works as intended, Browse's pool header included. Phones not tried, none at hand; a narrow browser window looks right.
-  - [x] Step 5, Split into parts and Snap to bars: done on `feature/record-faster-cutting`. Tested Dec 3: works as intended.
-  - [x] Part markers by hand: done on `feature/record-part-markers`. Tested Dec 3: all works.
-  - [x] Step 6, Tab or screen: done on `feature/record-tab-audio`. Tested Dec 3 on Windows: works as intended.
-  - [x] Step 7, `User_Library/` subfolders: done on `feature/library-subfolders`. Also fixes the SD library backup push deleting the backup's other files. Tested Dec 3: all works.
-  - [x] Step 8, Start at sound: done on `feature/record-threshold-start`. Tested Dec 3: all works.
-- [x] The empty slot's choice without Synth: done on `chore/slot-choice-no-synth`. Tested Dec 3: the choice looks right with Sample Mangler and Record.
 - [ ] The empty slot always asks: done on `chore/slot-choice-always-ask`, merged with the recording stack on Dec 3 before a click-test, as asked. Click-test: an empty slot shows the choice every time, also for someone who had ticked Remember this choice; Settings (System) and the Library Manager's settings tab no longer offer a browser choice reset.
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)

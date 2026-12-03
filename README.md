@@ -58,6 +58,7 @@ The app opens on a hub, grouped by what you came to do:
     -   **Open archives**: search Openverse, Wikimedia Commons, the Internet Archive, NASA, the Library of Congress's Citizen DJ and Freesound, filtered by licence; each sound keeps its author and licence.
     -   **Library Management**: Build a persistent user library and pull samples from other local projects.
 -   **Sample Mangler**: random snippets from a pool of sources joined into one file of up to 42 s, with seeds, pitch detection and licences that follow the snippets used.
+-   **Recording**: record from an audio input, or a tab's or the screen's sound, lossless. Cut the take with Snap to bars, Split into parts (at sounds, equal or at your own markers) and Start at sound, then save each cut to a slot, the Project Pool or the User Library (`User_Library/Recordings/` by default).
 -   **Project Portability**: *Project ▸ Export ▸ Project file* zips a project with the original and current version of each file. *Import project file* opens it, or an older export, as a project in your work folder. With *Keep project copies on SD* in Settings, the SD card carries the project too.
 
 ![WAVbuilder_screenshot-editorCutter](public/img/screenshots/WAVbuilder_screenshot-editorCutter.png)
@@ -130,6 +131,8 @@ when you ask for something:
     your own key).
 
 USB transfer talks only to the Spotykach on your desk, through the browser's serial port access.
+Recording uses the microphone, or a tab or screen you share, only while the Record window is
+open, and a take stays in the browser until you save a cut.
 
 ## Publishing (maintainers)
 
