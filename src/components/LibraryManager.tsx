@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { X, Upload, Trash2, Edit2, Check, Settings, Plus, FileAudio, FolderOpen, AlertCircle, Info, ChevronDown, ChevronRight, Play, Pause, Square, RotateCcw, RefreshCw } from 'lucide-react';
+import { X, Upload, Trash2, Edit2, Check, Settings, Plus, FileAudio, FolderOpen, AlertCircle, Info, ChevronDown, ChevronRight, Play, Pause, Square, RotateCcw, RefreshCw, Mic } from 'lucide-react';
 import type { FileRecord, UserLibrary, UserLibraryMetadata, AudioVersion } from '../types';
 import { useAudioConverter } from '../utils/useAudioConverter';
 import type { CustomFolderRecord } from '../utils/persistence';
@@ -39,6 +39,8 @@ interface LibraryManagerProps {
     onResetBrowserPreference?: () => void;
     onOpenLibrarySync?: () => void;
     onDownloadZip?: () => void;
+    /** Opens the Record window for a recording saved into the library. Absent: no button on the Upload tab. */
+    onRecord?: () => void;
 }
 
 interface UploadDraft {
@@ -147,7 +149,7 @@ export const LibraryManager = ({
     projectName, workHandle, missingLibraryFiles, onSmartScan, 
     onRefreshLibrary, onDeleteLibraryFile, initialTab = 'upload', 
     initialHighlightFileId, onResetBrowserPreference,
-    onOpenLibrarySync, onDownloadZip
+    onOpenLibrarySync, onDownloadZip, onRecord
 }: LibraryManagerProps) => {
     const [activeTab, setActiveTab] = useState<'upload' | 'project' | 'manage' | 'settings'>(initialTab);
     const [isConvertingBatch, setIsConvertingBatch] = useState(false);
@@ -1182,6 +1184,17 @@ export const LibraryManager = ({
                                                 <input type="checkbox" checked={shouldConvert} onChange={e => setShouldConvert(e.target.checked)} className="hidden" />
                                                 <span className="text-[10px] font-medium text-gray-300">Convert to Lossless FLAC</span>
                                             </label>
+
+                                            {onRecord && (
+                                                <button
+                                                    onClick={() => { stopPreview(); onRecord(); }}
+                                                    className="flex items-center gap-1.5 px-4 py-1.5 rounded border border-gray-700 text-sm font-bold text-gray-300
+                                                        hover:border-synthux-red/60 hover:text-synthux-red transition-colors"
+                                                    title="Record from a microphone or an audio interface, then cut what goes in the library"
+                                                >
+                                                    <Mic size={14} /> Record
+                                                </button>
+                                            )}
                                         </div>
                                     </div>
 

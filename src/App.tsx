@@ -100,12 +100,14 @@ const getNotePreview = (notes?: string) => {
 
 /**
  * Where the Record window was opened, which sets where its cuts can go: an empty
- * slot, the Project Pool's header, or the editor on a slot (to replace that slot's file).
+ * slot, the Project Pool's header, the editor on a slot (to replace that slot's
+ * file), or the user library (the browser's curated library, the Library Manager).
  */
 type RecordFrom =
   | { kind: 'slot'; color: TapeColor; slotId: number }
   | { kind: 'pool' }
-  | { kind: 'editor'; color: TapeColor; slotId: number; fileId: string };
+  | { kind: 'editor'; color: TapeColor; slotId: number; fileId: string }
+  | { kind: 'library' };
 
 /** A slot other than `from`'s, on any tape, holds `from.fileId`. */
 const usedInAnotherSlot = (tapes: AppState['tapes'], from: { color: TapeColor; slotId: number; fileId: string }) =>
@@ -4851,13 +4853,14 @@ function App({ onExitToHub }: AppProps) {
   };
 
   // ─── Recording ───
-  // The Record window from an empty slot, the Project Pool or the editor. Each cut
-  // comes back as a new project file, or a new user library file.
+  // The Record window from an empty slot, the Project Pool, the editor or the user
+  // library. Each cut comes back as a new project file, or a new user library file.
 
   const openRecorder = (from: RecordFrom) => {
     setRecordFrom(from);
     setKeepReplacedFile(true);
-    // The empty slot's chooser hands over to the window. The editor stays open under it.
+    // The empty slot's chooser hands over to the window. The library and the
+    // editor stay open under it, so the browser keeps its target slot.
     if (from.kind === 'slot' || from.kind === 'pool') {
       setShowBrowserChoiceModal(false);
       setTargetSlotForUpload(null);
@@ -4875,6 +4878,9 @@ function App({ onExitToHub }: AppProps) {
   const recordTargets: RecordTarget[] = (() => {
     if (!recordFrom) return [];
     const library: RecordTarget = { id: 'library', label: 'Save to User Library', keepsOpen: true };
+    if (recordFrom.kind === 'library') {
+      return [{ ...library, primary: true }, { id: 'pool', label: 'Add to Project Pool', keepsOpen: true }];
+    }
     if (recordFrom.kind === 'editor') {
       return [
         { id: 'replace', label: "Replace this slot's file", primary: true, slot: true },
@@ -6364,6 +6370,7 @@ function App({ onExitToHub }: AppProps) {
                   }}
                   forceStop={showEditor}
                   onOpenMangler={() => openMangler(targetSlotForUpload)}
+                  onRecord={() => openRecorder({ kind: 'library' })}
                 />
               </Suspense>
               </Rnd>
@@ -6409,6 +6416,7 @@ function App({ onExitToHub }: AppProps) {
                 initialTab={libraryManagerInitialTab}
                 initialHighlightFileId={libraryManagerHighlightFileId}
                 onResetBrowserPreference={handleResetEmptySlotBrowserPreference}
+                onRecord={() => openRecorder({ kind: 'library' })}
               />
             </Suspense>
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
-import { X, Play, Pause, Download, FolderOpen, Loader, Check, User, Briefcase, Plus, RefreshCw, Trash2, Edit2, Pencil, Settings, Crosshair, Dices, ChevronDown, ChevronRight, Layers, Menu, Package, Link as LinkIcon, Globe } from 'lucide-react';
+import { X, Play, Pause, Download, FolderOpen, Loader, Check, User, Briefcase, Plus, RefreshCw, Trash2, Edit2, Pencil, Settings, Crosshair, Dices, ChevronDown, ChevronRight, Layers, Menu, Package, Link as LinkIcon, Globe, Mic } from 'lucide-react';
 import { SAMPLE_PACKS, fetchSampleManifest } from '../data/samplePacks';
 import type { PresetManifestEntry, SamplePack } from '../data/samplePacks';
 import { resolveAssetPath, toSampleKey } from '../utils/assetUtils';
@@ -126,6 +126,8 @@ interface SampleBrowserProps {
      * the project's files. Drawn at the foot of the source column; absent, it isn't.
      */
     onOpenMangler?: () => void;
+    /** Opens the Record window for a recording saved into the curated library. Absent: no button there. */
+    onRecord?: () => void;
 }
 
 /**
@@ -178,6 +180,7 @@ export const SampleBrowser = ({
     onOpenPreset,
     onSampleDrag,
     onOpenMangler,
+    onRecord,
     addLabel = 'Add to pool',
     addedLabel = 'In pool',
 }: SampleBrowserProps) => {
@@ -1480,6 +1483,18 @@ export const SampleBrowser = ({
                                                         {copiedPackLink === selectedPack.id
                                                             ? <><Check size={12} className="text-synthux-green" /> Link copied</>
                                                             : <><LinkIcon size={12} /> Copy link to this pack</>}
+                                                    </button>
+                                                )}
+                                                {isUserLibrarySelected && onRecord && (
+                                                    <button
+                                                        onClick={() => { stopPlayback(); onRecord(); }}
+                                                        className="mt-3 inline-flex w-fit items-center gap-1.5 px-2.5 py-1.5 rounded-lg
+                                                            bg-black/40 border border-white/10 text-[11px] font-bold uppercase
+                                                            tracking-widest text-gray-400 hover:text-synthux-red hover:border-synthux-red/60
+                                                            transition-colors"
+                                                        title="Record from a microphone or an audio interface into this library"
+                                                    >
+                                                        <Mic size={12} /> Record
                                                     </button>
                                                 )}
                                             </div>
