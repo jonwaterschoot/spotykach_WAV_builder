@@ -1917,7 +1917,9 @@ function App({ onExitToHub }: AppProps) {
       } catch (e) {
         console.warn('Could not check the stored workspace permission', e);
       } finally {
-        if (!cancelled) setIsAutoRestoring(false);
+        // Even when cancelled: the attempt runs once, so a run cut short by a
+        // dependency change would otherwise leave the spinner up for good.
+        setIsAutoRestoring(false);
       }
     })();
     return () => { cancelled = true; };

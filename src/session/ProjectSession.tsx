@@ -10,6 +10,8 @@ import { getDurabilityPref } from '../utils/durabilityPrefs';
 /** Long enough that dragging a slider doesn't write 40 snapshots, short enough
  *  that "the tab crashed" costs seconds of work rather than minutes. */
 const AUTOSAVE_DEBOUNCE_MS = 3000;
+/** How long Studio waits for the stored folders before it shows the setup screen. */
+const RESTORE_LOOKUP_TIMEOUT_MS = 5000;
 
 /** The two handles the session can hold, as they come back from `SpotykachDB`. */
 export interface RestorableHandles {
@@ -236,8 +238,17 @@ export function useProjectSession(): ProjectSession {
   // `isRestoreResolved` flips either way, found or not. Without it the shell cannot
   // tell "there is nothing stored" from "the lookup hasn't finished", and it needs
   // that difference to decide whether to show the setup wizard or wait for a restore.
+  //
+  // It also flips after RESTORE_LOOKUP_TIMEOUT_MS when IndexedDB hasn't answered:
+  // an open that never answers would leave Studio on its spinner for good. Handles
+  // that arrive later still show the wizard's Resume Session.
   useEffect(() => {
     let cancelled = false;
+    const giveUp = window.setTimeout(() => {
+      if (cancelled) return;
+      console.warn(`[Session] The stored folders didn't load within ${RESTORE_LOOKUP_TIMEOUT_MS / 1000} s; showing the setup screen.`);
+      setIsRestoreResolved(true);
+    }, RESTORE_LOOKUP_TIMEOUT_MS);
 
     (async () => {
       try {
@@ -249,11 +260,15 @@ export function useProjectSession(): ProjectSession {
       } catch (e) {
         console.error('Error loading handles', e);
       } finally {
+        window.clearTimeout(giveUp);
         if (!cancelled) setIsRestoreResolved(true);
       }
     })();
 
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      window.clearTimeout(giveUp);
+    };
   }, []);
 
   return {
