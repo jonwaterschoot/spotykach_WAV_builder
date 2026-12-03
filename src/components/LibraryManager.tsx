@@ -592,6 +592,9 @@ export const LibraryManager = ({
         if (workHandle) {
             try {
                 const userLibraryDir = await workHandle.getDirectoryHandle(LIBRARY_DIR, { create: true });
+                // The current version's blob is often the old file on disk, unreadable once
+                // it is removed: the record takes the new file instead.
+                const written = new Map<string, File>();
                 for (const plan of renamePlan) {
                     if (plan.oldName === plan.newName || !plan.blob) continue;
                     try {
@@ -601,15 +604,30 @@ export const LibraryManager = ({
                         const writable = await newFileHandle.createWritable();
                         await writable.write(plan.blob);
                         await writable.close();
+                        written.set(plan.id, await newFileHandle.getFile());
 
-                        try {
-                            await dir.removeEntry(plan.oldName);
-                        } catch {
-                            // Old file may not exist; ignore.
+                        // A change of case only is the same file on Windows and macOS.
+                        if (plan.oldName.toLowerCase() !== plan.newName.toLowerCase()) {
+                            try {
+                                await dir.removeEntry(plan.oldName);
+                            } catch {
+                                // Old file may not exist; ignore.
+                            }
                         }
                     } catch (err) {
                         console.warn(`Failed to rename library file ${plan.oldName} -> ${plan.newName}`, err);
                     }
+                }
+                if (written.size > 0) {
+                    setUserLibrary(prev => {
+                        const next = { ...prev.files };
+                        written.forEach((file, id) => {
+                            const rec = next[id];
+                            if (!rec) return;
+                            next[id] = { ...rec, versions: rec.versions.map(v => v.id === rec.currentVersionId ? { ...v, blob: file } : v) };
+                        });
+                        return { ...prev, files: next };
+                    });
                 }
             } catch (err) {
                 console.warn("Failed to access User_Library for rename sync", err);
