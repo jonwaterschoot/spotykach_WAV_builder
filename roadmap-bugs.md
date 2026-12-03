@@ -27,15 +27,7 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
   - [x] Step 4, Edit One File, Browse and the Sample Mangler: done on `feature/record-standalone`. Tested Dec 3: works as intended, Browse's pool header included. Phones not tried, none at hand; a narrow browser window looks right.
   - [x] Step 5, Split into parts and Snap to bars: done on `feature/record-faster-cutting`. Tested Dec 3: works as intended.
   - [x] Part markers by hand: done on `feature/record-part-markers`. Tested Dec 3: all works.
-  - [ ] Step 6, Tab or screen: done on `feature/record-tab-audio` (stacked on the part markers), not click-tested. Click-test in Chrome on Windows:
-    - the Record window shows Source: Audio input and Tab or screen; Tab or screen opens Chrome's picker at once
-    - share a tab playing music: the meter moves, a take records it, and the tab still plays out loud
-    - share the whole screen with system audio ticked: the computer's sound records; with it unticked, the window says the share has no audio
-    - this app's own tab isn't in the picker; cancelling the picker says nothing was shared
-    - Stop sharing in Chrome's bar while recording keeps the take with a notice; while ready, the window asks to share again
-    - Record new take waits for Choose what to share, or R asks and then records
-    - back to Audio input, the interface opens as before; the next window opens on the source used last, without the picker popping up
-    - on a Mac or Linux, if one is at hand: a tab's audio works, and the whole screen's matches the tip
+  - [x] Step 6, Tab or screen: done on `feature/record-tab-audio`. Tested Dec 3 on Windows: works as intended.
 - [ ] The empty slot's choice without Synth: done on `chore/slot-choice-no-synth` (stacked on step 4, under step 5), not click-tested. Click-test: an empty slot shows Sample Mangler and Record in the bottom row; Sample Mangler opens where the Mangler was left, and a synth take there still offers into the slot.
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)

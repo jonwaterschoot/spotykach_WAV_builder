@@ -245,7 +245,7 @@ One step branch each, click-tested before the next.
 6. **Tab / Desktop Audio**
    - [x] `getDisplayMedia` source on Chromium desktop, with OS hints confirmed against current Chrome release notes.
 
-   **Done on `feature/record-tab-audio`** (`df70f8f`), stacked on the part markers. Not click-tested. Checked in headless Chrome, whose fake picker shares the whole screen with a test tone: the share's audio filled a take, R with no share open asked first and then recorded, Record new take waited for a new share, a share without audio and a cancelled picker gave their messages, a share ended mid-take kept the take, and a window opened on a remembered Tab or screen didn't open the picker. A real tab share can't run headless.
+   **Done on `feature/record-tab-audio`** (`df70f8f`), stacked on the part markers. Tested Dec 3 on Windows: works as intended. Checked in headless Chrome, whose fake picker shares the whole screen with a test tone: the share's audio filled a take, R with no share open asked first and then recorded, Record new take waited for a new share, a share without audio and a cancelled picker gave their messages, a share ended mid-take kept the take, and a window opened on a remembered Tab or screen didn't open the picker. A real tab share can't run headless.
 
    What Chrome's pages say, read Dec 3, 2026:
    - The [screen sharing controls](https://developer.chrome.com/docs/web-platform/screen-sharing-controls) page confirms `systemAudio` (Chrome 105, default `include`), `selfBrowserSurface` and `surfaceSwitching` (107), and `monitorTypeSurfaces` (119). The [Chrome 141 notes](https://developer.chrome.com/release-notes/141) add `windowAudio`. Neither gives a list by OS.
