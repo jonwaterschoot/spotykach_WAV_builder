@@ -4,9 +4,10 @@ import {
     X, Mic, Square, Circle, Play, ZoomIn, ZoomOut, Maximize2, Scan, RotateCcw, AlertTriangle, Check, Loader2, Scissors, ScreenShare,
 } from 'lucide-react';
 import {
-    AudioRecorder, CHANNEL_MODES, CLIP_LEVEL, InputSuperseded, TAKE_LIMIT_SECONDS, TAKE_LIMIT_WARNING_SECONDS,
-    describeInputError, describeShareError, extractCut, listInputs, loadChannelMode, loadInputDevice, loadInputSource,
-    microphoneAllowed, recordingUnsupportedReason, saveChannelMode, saveInputDevice, saveInputSource, shareAudioSupported,
+    AudioRecorder, CHANNEL_MODES, CLIP_LEVEL, InputSuperseded, PRE_ROLL_SECONDS, START_THRESHOLD_DB, TAKE_LIMIT_SECONDS,
+    TAKE_LIMIT_WARNING_SECONDS, describeInputError, describeShareError, extractCut, listInputs, loadChannelMode,
+    loadInputDevice, loadInputSource, loadStartAtSound, microphoneAllowed, recordingUnsupportedReason, saveChannelMode,
+    saveInputDevice, saveInputSource, saveStartAtSound, shareAudioSupported,
     type ChannelMode, type InputDevice, type InputSource, type OpenInput, type ShareSurface, type Take,
 } from '../../lib/audio/audioRecorder';
 import { TakePlayer } from '../../lib/audio/takePlayer';
@@ -80,7 +81,8 @@ interface RecordModalProps {
 export const RecordModal = (props: RecordModalProps) =>
     props.isOpen ? createPortal(<RecordWindow {...props} />, document.body) : null;
 
-type Phase = 'ready' | 'recording' | 'stopping' | 'cut';
+/** `waiting`: Start at sound, recording but still silent. */
+type Phase = 'ready' | 'waiting' | 'recording' | 'stopping' | 'cut';
 
 const RECORDED_TAG = 'recorded';
 
@@ -142,6 +144,7 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
     const [devices, setDevices] = useState<InputDevice[]>([]);
     const [mode, setMode] = useState<ChannelMode>('stereo');
     const [monitor, setMonitor] = useState(false);
+    const [atSound, setAtSound] = useState(loadStartAtSound);
     const [error, setError] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
     const levels = useRef<Levels>({ left: 0, right: 0 });
@@ -250,10 +253,20 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
             channelMode = loadChannelMode(info.deviceId);
         }
         startedAt.current = new Date();
-        setTake(recorder().start(channelMode, limitSeconds));
+        setTake(recorder().start(channelMode, limitSeconds, atSound));
         setElapsed(0);
         setSaved([]);
-        setPhase('recording');
+        setPhase(atSound ? 'waiting' : 'recording');
+    };
+
+    /** Stops waiting for a sound: back to Ready with the input still on. */
+    const cancelWaiting = async (note?: string) => {
+        if (phaseRef.current !== 'waiting') return;
+        setPhase('stopping');
+        await recorder().stop();
+        setTake(null);
+        setNotice(note ?? null);
+        setPhase('ready');
     };
 
     const closeParts = () => {
@@ -294,6 +307,7 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
 
     const toggleRecord = () => {
         if (phaseRef.current === 'recording') void endTake();
+        else if (phaseRef.current === 'waiting') void cancelWaiting();
         else void startRecording();
     };
 
@@ -461,6 +475,11 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
 
     const requestClose = async () => {
         if (confirm || phaseRef.current === 'stopping') return;
+        if (phaseRef.current === 'waiting') {
+            await cancelWaiting();
+            close();
+            return;
+        }
         if (phaseRef.current === 'recording') {
             if (await endTake()) setConfirm('close');
             else close();
@@ -489,8 +508,8 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
     useEscapeKey(() => void requestClose());
 
     // Callbacks and handlers outside React read the latest closures through this.
-    const latest = useRef({ endTake, toggleRecord, togglePlay, markAtPlayhead, source });
-    useEffect(() => { latest.current = { endTake, toggleRecord, togglePlay, markAtPlayhead, source }; });
+    const latest = useRef({ endTake, cancelWaiting, toggleRecord, togglePlay, markAtPlayhead, source });
+    useEffect(() => { latest.current = { endTake, cancelWaiting, toggleRecord, togglePlay, markAtPlayhead, source }; });
 
     useEffect(() => {
         if (unsupported) return;
@@ -511,6 +530,11 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
                 if (wasRecording) {
                     void latest.current.endTake(`${message} What was recorded is kept.`);
                 } else {
+                    // Waiting for a sound: the recorder has stopped the empty take.
+                    if (phaseRef.current === 'waiting') {
+                        setTake(null);
+                        setPhase('ready');
+                    }
                     setInput(null);
                     setNotice(`${message} ${share ? 'Share again' : 'Turn the input on'} to continue.`);
                 }
@@ -518,6 +542,11 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
             onLimitReached: () => void latest.current.endTake(
                 `Stopped at the ${formatSeconds(limitSeconds)} limit. Cut what you need, then record a new take.`,
             ),
+            onSound: () => {
+                if (phaseRef.current !== 'waiting') return;
+                startedAt.current = new Date();
+                setPhase('recording');
+            },
         };
         // An input the browser already allows opens at once, for the meter. Otherwise
         // the prompt waits for Turn on input or Record. A share always waits.
@@ -537,8 +566,11 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
     useEffect(() => {
         if (!phone) return;
         const onVisibility = () => {
-            if (document.visibilityState === 'hidden' && phaseRef.current === 'recording') {
+            if (document.visibilityState !== 'hidden') return;
+            if (phaseRef.current === 'recording') {
                 void latest.current.endTake('Recording stopped when the tab was hidden. What was recorded is kept.');
+            } else if (phaseRef.current === 'waiting') {
+                void latest.current.cancelWaiting('Stopped waiting for a sound when the tab was hidden.');
             }
         };
         document.addEventListener('visibilitychange', onVisibility);
@@ -561,7 +593,7 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
         const onKey = (e: KeyboardEvent) => {
             if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || isTyping(e.target)) return;
             const p = phaseRef.current;
-            const record = (p === 'ready' || p === 'recording') && (e.code === 'Space' || e.key.toLowerCase() === 'r');
+            const record = (p === 'ready' || p === 'waiting' || p === 'recording') && (e.code === 'Space' || e.key.toLowerCase() === 'r');
             const audition = p === 'cut' && e.code === 'Space';
             const mark = p === 'cut' && e.key.toLowerCase() === 'm';
             if (!record && !audition && !mark) return;
@@ -680,6 +712,7 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
             clipped={clipped}
             onResetClip={ch => setClipped(c => ({ ...c, [ch]: false }))}
             unused={unusedChannel}
+            threshold={atSound ? START_THRESHOLD_DB : undefined}
         />
     );
 
@@ -774,7 +807,7 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
             <div className="relative">
                 <TakeWaveform take={phase === 'ready' ? null : take} height={110} live markSeconds={HARDWARE_MAX_SECONDS} />
                 <div className="pointer-events-none absolute bottom-1 right-2 font-mono text-xs text-gray-300">
-                    {phase === 'ready' ? '' : `${formatSeconds(elapsed)} / ${formatSeconds(limitSeconds)}`}
+                    {phase === 'ready' || phase === 'waiting' ? '' : `${formatSeconds(elapsed)} / ${formatSeconds(limitSeconds)}`}
                 </div>
             </div>
 
@@ -782,22 +815,25 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
                 <button
                     onClick={toggleRecord}
                     disabled={phase === 'stopping' || opening}
-                    aria-label={phase === 'recording' ? 'Stop' : 'Record'}
+                    aria-label={phase === 'recording' ? 'Stop' : phase === 'waiting' ? 'Stop waiting' : 'Record'}
                     className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-2 transition-all disabled:opacity-40 ${phase === 'recording'
                         ? 'border-synthux-red bg-synthux-red/20 animate-pulse'
-                        : 'border-gray-600 bg-gray-900 hover:border-synthux-red hover:scale-105'}`}
+                        : phase === 'waiting'
+                            ? 'border-synthux-yellow bg-synthux-yellow/10 animate-pulse'
+                            : 'border-gray-600 bg-gray-900 hover:border-synthux-red hover:scale-105'}`}
                 >
-                    {phase === 'recording' || phase === 'stopping'
+                    {phase === 'recording' || phase === 'waiting' || phase === 'stopping'
                         ? <Square size={22} className="fill-white text-white" />
                         : <Circle size={26} className="fill-synthux-red text-synthux-red" />}
                 </button>
                 <div>
                     <div className="font-bold text-white">
-                        {phase === 'recording' ? 'Recording' : phase === 'stopping' ? 'Stopping…' : 'Ready'}
+                        {phase === 'recording' ? 'Recording' : phase === 'waiting' ? 'Waiting for a sound' : phase === 'stopping' ? 'Stopping…' : 'Ready'}
                     </div>
                     <div className="text-xs text-gray-500">
                         {phase === 'recording' ? 'Space or R to stop.'
-                            : source === 'display' && !input ? 'Space or R asks what to share, then records.' : 'Space or R to record.'}
+                            : phase === 'waiting' ? `Records from ${START_THRESHOLD_DB} dB on. Space or R to stop waiting.`
+                                : source === 'display' && !input ? 'Space or R asks what to share, then records.' : 'Space or R to record.'}
                         {' '}Up to {formatSeconds(limitSeconds)} per take.
                     </div>
                 </div>
@@ -807,6 +843,20 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
                     </div>
                 )}
             </div>
+
+            <label className="flex items-center gap-2 text-sm text-gray-300">
+                <input
+                    type="checkbox"
+                    checked={atSound}
+                    onChange={e => { setAtSound(e.target.checked); saveStartAtSound(e.target.checked); }}
+                    disabled={phase !== 'ready'}
+                    className="accent-synthux-blue"
+                />
+                Start at sound
+                <span className="text-xs text-gray-500">
+                    Record waits for {START_THRESHOLD_DB} dB, the line on the meter, and keeps the {PRE_ROLL_SECONDS} s before.
+                </span>
+            </label>
 
             <details className="text-xs text-gray-400">
                 <summary className="cursor-pointer select-none font-bold text-gray-500 hover:text-gray-300">Tips</summary>

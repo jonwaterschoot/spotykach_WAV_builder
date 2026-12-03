@@ -9,6 +9,8 @@ interface InputMeterProps {
     onResetClip: (channel: 'left' | 'right') => void;
     /** A channel the mono mode doesn't record. */
     unused?: 'left' | 'right';
+    /** A level to mark on both bars, in dBFS: where Start at sound starts. */
+    threshold?: number;
 }
 
 const FLOOR_DB = -60;
@@ -22,7 +24,7 @@ const DECAY = 0.9;
  * lit until clicked: the browser can't set the interface's input gain, so the
  * user has to see that a take clipped.
  */
-export const InputMeter = ({ levels, clipped, onResetClip, unused }: InputMeterProps) => {
+export const InputMeter = ({ levels, clipped, onResetClip, unused, threshold }: InputMeterProps) => {
     const covers = useRef<Record<'left' | 'right', HTMLDivElement | null>>({ left: null, right: null });
 
     useEffect(() => {
@@ -48,6 +50,9 @@ export const InputMeter = ({ levels, clipped, onResetClip, unused }: InputMeterP
                     <span className="w-3 text-[10px] font-bold text-gray-500">{ch === 'left' ? 'L' : 'R'}</span>
                     <div className="relative h-2.5 flex-1 overflow-hidden rounded-sm bg-gradient-to-r from-synthux-green via-synthux-yellow via-[85%] to-synthux-red">
                         <div ref={el => { covers.current[ch] = el; }} className="absolute inset-y-0 right-0 w-full bg-gray-900" />
+                        {threshold !== undefined && (
+                            <div className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-white/70" style={{ left: `${toPercent(threshold)}%` }} />
+                        )}
                     </div>
                     <button
                         onClick={() => onResetClip(ch)}

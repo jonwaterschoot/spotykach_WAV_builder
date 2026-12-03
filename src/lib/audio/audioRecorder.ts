@@ -29,6 +29,11 @@ export const TAKE_LIMIT_WARNING_SECONDS = 30;
 /** A sample at or above this is counted as clipped. ADCs report a clipped sample as ±1.0. */
 export const CLIP_LEVEL = 0.999;
 
+/** Start at sound: a take waits for a block whose peak reaches this, in dBFS. */
+export const START_THRESHOLD_DB = -40;
+/** Start at sound keeps this much from before the block that started it, so a soft attack isn't cut. */
+export const PRE_ROLL_SECONDS = 0.25;
+
 /** Fade length at both ends of a cut with de-click on. */
 const DECLICK_SECONDS = 0.005;
 
@@ -185,6 +190,10 @@ export const loadInputSource = (): InputSource =>
     appStorage.getItem(SOURCE_KEY) === 'display' && shareAudioSupported() ? 'display' : 'device';
 export const saveInputSource = (source: InputSource) => appStorage.setItem(SOURCE_KEY, source);
 
+const AT_SOUND_KEY = 'record_start_at_sound';
+export const loadStartAtSound = () => appStorage.getItem(AT_SOUND_KEY) === '1';
+export const saveStartAtSound = (on: boolean) => appStorage.setItem(AT_SOUND_KEY, on ? '1' : '0');
+
 const loadModes = (): Record<string, ChannelMode> => {
     try { return JSON.parse(appStorage.getItem(MODES_KEY) ?? '{}') ?? {}; } catch { return {}; }
 };
@@ -327,6 +336,8 @@ export interface RecorderCallbacks {
     onInputLost?: (reason: 'ended' | 'muted', wasRecording: boolean) => void;
     /** The take reached its length cap and is stopped. */
     onLimitReached?: () => void;
+    /** A take started at sound has heard it: from here it records. */
+    onSound?: () => void;
 }
 
 export class AudioRecorder {
@@ -341,6 +352,14 @@ export class AudioRecorder {
     /** Blocks still go to the take between `stop()` and the worklet's last block. */
     private collecting = false;
     private recording = false;
+    /**
+     * Start at sound, still silent: blocks go to `preRoll` instead of the take.
+     * Stays set until the worklet's last block, so a block that arrives after
+     * `stop()` can't start the take.
+     */
+    private waiting = false;
+    private preRoll: Float32Array[][] = [];
+    private preRollFrames = 0;
     private stopping: Promise<Take | null> | null = null;
     private onStopped: (() => void) | null = null;
     private limitFrames = Infinity;
@@ -351,7 +370,9 @@ export class AudioRecorder {
     callbacks: RecorderCallbacks = {};
 
     get isOpen() { return this.stream !== null; }
+    /** True from `start()` to `stop()`, while waiting for a sound too. */
     get isRecording() { return this.recording; }
+    get isWaiting() { return this.waiting && this.recording; }
 
     /** The context for capture and for auditioning a take. Lives until `dispose()`. */
     context(): AudioContext {
@@ -505,13 +526,20 @@ export class AudioRecorder {
         this.monitoring = on;
     }
 
-    /** Starts a new take. The mono modes keep one channel in RAM. */
-    start(mode: ChannelMode, limitSeconds: number): Take {
+    /**
+     * Starts a new take. The mono modes keep one channel in RAM. With `atSound`
+     * the take stays empty until the input reaches `START_THRESHOLD_DB`, then
+     * begins `PRE_ROLL_SECONDS` before that block and calls `onSound`.
+     */
+    start(mode: ChannelMode, limitSeconds: number, atSound = false): Take {
         if (!this.node || !this.ctx) throw new Error('No input open');
         void this.ctx.resume().catch(() => { /* the meter shows it stays silent */ });
         this.mode = mode;
         this.take = new Take(this.ctx.sampleRate, mode === 'stereo' ? 2 : 1, this.blockFrames);
         this.limitFrames = Math.round(limitSeconds * this.ctx.sampleRate);
+        this.waiting = atSound;
+        this.preRoll = [];
+        this.preRollFrames = 0;
         this.collecting = true;
         this.recording = true;
         this.node.port.postMessage('start');
@@ -533,6 +561,9 @@ export class AudioRecorder {
         }).then(() => {
             this.onStopped = null;
             this.collecting = false;
+            this.waiting = false;
+            this.preRoll = [];
+            this.preRollFrames = 0;
             this.stopping = null;
             this.releaseWakeLock();
             document.removeEventListener('visibilitychange', this.onVisibility);
@@ -543,7 +574,9 @@ export class AudioRecorder {
 
     private receive(m: RecorderMessage) {
         this.callbacks.onLevel?.(m.peakL, m.peakR);
-        if (m.l && m.r && this.collecting && this.take) {
+        if (m.l && m.r && this.collecting && this.waiting) {
+            this.listen(m.peakL, m.peakR, m.l, m.r);
+        } else if (m.l && m.r && this.collecting && this.take) {
             this.take.append(this.channelsFor(m.l, m.r));
             this.callbacks.onProgress?.(this.take);
             if (this.recording && this.take.length >= this.limitFrames) {
@@ -551,6 +584,29 @@ export class AudioRecorder {
             }
         }
         if (m.type === 'stopped') this.onStopped?.();
+    }
+
+    /** Start at sound: keeps the pre-roll, and starts the take on a loud enough block. */
+    private listen(peakL: number, peakR: number, left: Float32Array, right: Float32Array) {
+        if (!this.recording || !this.take || !this.ctx) return;
+        const peak = this.mode === 'left' ? peakL : this.mode === 'right' ? peakR : Math.max(peakL, peakR);
+        const block = this.channelsFor(left, right);
+        if (peak > 0 && 20 * Math.log10(peak) >= START_THRESHOLD_DB) {
+            for (const kept of this.preRoll) this.take.append(kept);
+            this.take.append(block);
+            this.preRoll = [];
+            this.preRollFrames = 0;
+            this.waiting = false;
+            this.callbacks.onSound?.();
+            this.callbacks.onProgress?.(this.take);
+            return;
+        }
+        this.preRoll.push(block);
+        this.preRollFrames += block[0].length;
+        const keep = PRE_ROLL_SECONDS * this.ctx.sampleRate;
+        while (this.preRoll.length > 1 && this.preRollFrames - this.preRoll[0][0].length >= keep) {
+            this.preRollFrames -= this.preRoll.shift()![0].length;
+        }
     }
 
     private channelsFor(left: Float32Array, right: Float32Array): Float32Array[] {
@@ -566,10 +622,11 @@ export class AudioRecorder {
 
     private async lose(stream: MediaStream, reason: 'ended' | 'muted') {
         if (stream !== this.stream) return;
-        const wasRecording = this.recording;
+        // Waiting for a sound counts as not recording: the take is still empty.
+        const wasRecording = this.recording && !this.waiting;
         // A muted track that isn't recording just reads silence until it unmutes.
         if (reason === 'muted' && !wasRecording) return;
-        if (wasRecording) await this.stop();
+        if (this.recording) await this.stop();
         if (reason === 'ended') this.closeInput();
         this.callbacks.onInputLost?.(reason, wasRecording);
     }
