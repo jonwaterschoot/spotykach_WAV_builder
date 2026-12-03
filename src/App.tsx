@@ -17,6 +17,7 @@ import { ExportProgressModal } from './components/ExportProgressModal';
 import BrowserChoiceModal from './components/BrowserChoiceModal';
 import type { RecordedCut, RecordTarget } from './components/record/RecordModal';
 import { fileFromCut } from './components/record/recordedFile';
+import { ReplaceNotice } from './components/record/ReplaceNotice';
 import type { StudioSourceFile } from './modes/MangleMode';
 import { TapeIcon } from './components/TapeIcon';
 import { DuplicateResolveModal } from './components/DuplicateResolveModal';
@@ -96,6 +97,20 @@ const getNotePreview = (notes?: string) => {
     .replace(/`{1,3}(.*?)`{1,3}/g, '$1') // Code
     .trim();
 };
+
+/**
+ * Where the Record window was opened, which sets where its cuts can go: an empty
+ * slot, the Project Pool's header, or the editor on a slot (to replace that slot's file).
+ */
+type RecordFrom =
+  | { kind: 'slot'; color: TapeColor; slotId: number }
+  | { kind: 'pool' }
+  | { kind: 'editor'; color: TapeColor; slotId: number; fileId: string };
+
+/** A slot other than `from`'s, on any tape, holds `from.fileId`. */
+const usedInAnotherSlot = (tapes: AppState['tapes'], from: { color: TapeColor; slotId: number; fileId: string }) =>
+  Object.entries(tapes).some(([color, tape]) =>
+    tape.slots.some(s => s.fileId === from.fileId && !(color === from.color && s.id === from.slotId)));
 
 interface AppProps {
   /** Provided by the shell; absent when Studio is mounted on its own. */
@@ -188,8 +203,9 @@ function App({ onExitToHub }: AppProps) {
     height: Math.min(window.innerHeight * 0.85, 800)
   });
   const [showBrowserChoiceModal, setShowBrowserChoiceModal] = useState(false);
-  /** The Record window, opened from an empty slot or from the Project Pool (`slot` null). */
-  const [recordFrom, setRecordFrom] = useState<{ slot: { color: TapeColor; slotId: number } | null } | null>(null);
+  const [recordFrom, setRecordFrom] = useState<RecordFrom | null>(null);
+  /** The Record window's "Keep … in the Project Pool", for the file a recording replaces. */
+  const [keepReplacedFile, setKeepReplacedFile] = useState(true);
 
   const [showDuplicateModal, setShowDuplicateModal] = useState(false);
   const [showNews, setShowNews] = useState(false);
@@ -4835,32 +4851,43 @@ function App({ onExitToHub }: AppProps) {
   };
 
   // ─── Recording ───
-  // The Record window from an empty slot or the Project Pool. Each cut comes back
-  // as a new project file, or a new user library file.
+  // The Record window from an empty slot, the Project Pool or the editor. Each cut
+  // comes back as a new project file, or a new user library file.
 
-  const openRecorder = (slotId: number | null) => {
-    setRecordFrom({ slot: slotId !== null ? { color: currentTapeColor, slotId } : null });
-    setShowBrowserChoiceModal(false);
-    setTargetSlotForUpload(null);
+  const openRecorder = (from: RecordFrom) => {
+    setRecordFrom(from);
+    setKeepReplacedFile(true);
+    // The empty slot's chooser hands over to the window. The editor stays open under it.
+    if (from.kind === 'slot' || from.kind === 'pool') {
+      setShowBrowserChoiceModal(false);
+      setTargetSlotForUpload(null);
+    }
   };
 
   /** The tape cuts go to, and the first empty slot on it from `fromId` on, then before it. */
-  const recordTape = recordFrom?.slot?.color ?? currentTapeColor;
+  const recordTape = recordFrom?.kind === 'slot' || recordFrom?.kind === 'editor' ? recordFrom.color : currentTapeColor;
   const nextEmptySlot = (fromId = 1): number | null => {
     const empty = state.tapes[recordTape].slots.filter(s => !s.fileId).map(s => s.id);
     return empty.find(id => id >= fromId) ?? empty[0] ?? null;
   };
+  const recordFromSlotId = recordFrom?.kind === 'slot' ? recordFrom.slotId : undefined;
 
   const recordTargets: RecordTarget[] = (() => {
     if (!recordFrom) return [];
-    const from = recordFrom.slot;
+    const library: RecordTarget = { id: 'library', label: 'Save to User Library', keepsOpen: true };
+    if (recordFrom.kind === 'editor') {
+      return [
+        { id: 'replace', label: "Replace this slot's file", primary: true, slot: true },
+        { id: 'pool', label: 'Send to Project Pool', keepsOpen: true },
+        library,
+      ];
+    }
     const next: RecordTarget = {
       id: 'next', label: 'Assign to next empty slot', keepsOpen: true, slot: true,
-      disabledReason: nextEmptySlot(from?.slotId) === null ? `No empty slot on the ${recordTape} tape.` : undefined,
+      disabledReason: nextEmptySlot(recordFromSlotId) === null ? `No empty slot on the ${recordTape} tape.` : undefined,
     };
-    const library: RecordTarget = { id: 'library', label: 'Save to User Library', keepsOpen: true };
-    if (!from) return [{ id: 'pool', label: 'Add to Project Pool', primary: true, keepsOpen: true }, next, library];
-    const filled = !!state.tapes[from.color].slots.find(s => s.id === from.slotId)?.fileId;
+    if (recordFrom.kind === 'pool') return [{ id: 'pool', label: 'Add to Project Pool', primary: true, keepsOpen: true }, next, library];
+    const filled = !!state.tapes[recordFrom.color].slots.find(s => s.id === recordFrom.slotId)?.fileId;
     return [
       { id: 'slot', label: 'Assign to this slot', primary: true, slot: true, disabledReason: filled ? 'This slot has a file now.' : undefined },
       next,
@@ -4869,13 +4896,56 @@ function App({ onExitToHub }: AppProps) {
     ];
   })();
 
+  /** What the editor's Replace takes out of the slot, for the window's banner. */
+  const replacedFile = recordFrom?.kind === 'editor' ? state.files[recordFrom.fileId] : undefined;
+  const recordBanner = recordFrom?.kind === 'editor' && replacedFile ? (
+    <ReplaceNotice
+      fileName={replacedFile.name}
+      slotLabel={`${recordFrom.color} slot ${recordFrom.slotId}`}
+      versions={replacedFile.versions.length}
+      usedElsewhere={usedInAnotherSlot(state.tapes, recordFrom)}
+      editsLost={isEditorDirty}
+      keep={keepReplacedFile}
+      onKeepChange={setKeepReplacedFile}
+    />
+  ) : undefined;
+
   /** Names a cut must not take: the project's files and the user library's. */
   const recordTakenNames = useMemo(() => recordFrom ? [
     ...Object.values(state.files).map(f => `${f.name.replace(/\.[^/.]+$/, '')}.wav`),
     ...Object.values(userLibrary.files).map(f => f.name),
   ] : [], [recordFrom, state.files, userLibrary.files]);
 
+  /**
+   * The editor's Replace: the cut becomes a new file with a new id, and the slot
+   * points to it. The old file keeps its history and goes to the pool, or leaves
+   * the project with the box cleared. A file another slot uses stays as it is.
+   */
+  const replaceSlotFile = (from: Extract<RecordFrom, { kind: 'editor' }>, cut: RecordedCut): string => {
+    // A rejection keeps the take in the window, so the cut can still go to the pool.
+    if (state.tapes[from.color].slots.find(s => s.id === from.slotId)?.fileId !== from.fileId) {
+      throw new Error('the slot holds another file now');
+    }
+    const file = fileFromCut(cut, 'project', false);
+    const keep = keepReplacedFile;
+    setState(prev => {
+      const files = { ...prev.files, [file.id]: file };
+      if (files[from.fileId] && !usedInAnotherSlot(prev.tapes, from)) {
+        if (keep) files[from.fileId] = { ...files[from.fileId], isParked: true };
+        else delete files[from.fileId];
+      }
+      const tape = prev.tapes[from.color];
+      return {
+        ...prev,
+        files,
+        tapes: { ...prev.tapes, [from.color]: { ...tape, slots: tape.slots.map(s => s.id === from.slotId ? { ...s, fileId: file.id } : s) } },
+      };
+    });
+    return `${from.color} tape, slot ${from.slotId}`;
+  };
+
   const handleRecordedCut = async (targetId: string, cut: RecordedCut): Promise<string> => {
+    if (targetId === 'replace' && recordFrom?.kind === 'editor') return replaceSlotFile(recordFrom, cut);
     if (targetId === 'library') {
       const file = fileFromCut(cut, 'library', true);
       setUserLibrary(prev => ({ ...prev, files: { ...prev.files, [file.id]: file } }));
@@ -4886,8 +4956,7 @@ function App({ onExitToHub }: AppProps) {
       setState(prev => ({ ...prev, files: { ...prev.files, [file.id]: file } }));
       return 'Project Pool';
     }
-    const from = recordFrom?.slot;
-    const slotId = targetId === 'slot' ? from?.slotId : nextEmptySlot(from?.slotId);
+    const slotId = targetId === 'slot' ? recordFromSlotId : nextEmptySlot(recordFromSlotId);
     if (slotId === undefined || slotId === null) throw new Error(`no empty slot on the ${recordTape} tape`);
     const file = fileFromCut(cut, 'project', false);
     const color = recordTape;
@@ -5589,7 +5658,7 @@ function App({ onExitToHub }: AppProps) {
                 onBulkDeleteFiles={onBulkDeleteFiles}
                 onFillFreeSlots={handleFillAllFreeSlots}
                 onRenameFile={handleRenameFile}
-                onRecord={() => openRecorder(null)}
+                onRecord={() => openRecorder({ kind: 'pool' })}
               />
 
               {/* Grid Area */}
@@ -5877,6 +5946,8 @@ function App({ onExitToHub }: AppProps) {
 
                       return (
                         <WaveformEditor
+                          // A recording that replaces the slot's file opens fresh on the new one.
+                          key={activeFile.id}
                           slot={{ ...activeSlot!, name: activeFile.name, blob } as any}
                           versions={activeFile.versions}
                           activeVersionId={activeFile.currentVersionId}
@@ -5898,7 +5969,8 @@ function App({ onExitToHub }: AppProps) {
                           onMoveVersionToPool={handleMoveVersionToPool}
                           showToast={showToast}
                           onOpenFullMangler={() => openMangler(null)}
-                          isCovered={showMangler}
+                          isCovered={showMangler || recordFrom !== null}
+                          onReplaceWithRecording={() => openRecorder({ kind: 'editor', color: currentTapeColor, slotId: activeSlotId!, fileId: activeFile.id })}
                         />
                       );
                     })()}
@@ -5937,7 +6009,9 @@ function App({ onExitToHub }: AppProps) {
               }}
               onMangler={() => openMangler(targetSlotForUpload)}
               onSynth={() => openMangler(targetSlotForUpload, true)}
-              onRecord={() => openRecorder(targetSlotForUpload)}
+              onRecord={() => openRecorder(targetSlotForUpload !== null
+                ? { kind: 'slot', color: currentTapeColor, slotId: targetSlotForUpload }
+                : { kind: 'pool' })}
             />
 
             {recordFrom && (
@@ -5948,6 +6022,7 @@ function App({ onExitToHub }: AppProps) {
                   targets={recordTargets}
                   onCut={handleRecordedCut}
                   takenNames={recordTakenNames}
+                  banner={recordBanner}
                 />
               </Suspense>
             )}

@@ -2,7 +2,7 @@ import type React from 'react';
 import { useEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react';
 import WaveSurfer from 'wavesurfer.js';
 import RegionsPlugin from 'wavesurfer.js/dist/plugins/regions.esm.js';
-import { Play, Pause, RotateCcw, Check, ZoomIn, ZoomOut, ArrowLeftRight, Scissors, Save, Repeat, BarChart2, Eye, EyeOff, Lock, Unlock, Magnet, Download, Copy, Trash2, X, XCircle, Activity, PlusCircle, Sliders, RefreshCw, Maximize2, Minimize2, Music, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Keyboard, Dices, History as HistoryIcon } from 'lucide-react';
+import { Play, Pause, RotateCcw, Check, ZoomIn, ZoomOut, ArrowLeftRight, Scissors, Save, Repeat, BarChart2, Eye, EyeOff, Lock, Unlock, Magnet, Download, Copy, Trash2, X, XCircle, Activity, PlusCircle, Sliders, RefreshCw, Maximize2, Minimize2, Music, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Keyboard, Dices, Mic, History as HistoryIcon } from 'lucide-react';
 import { Rnd } from 'react-rnd';
 import { audioProcessor } from '../lib/audio/audioProcessor';
 import { encodeWAV } from '../lib/audio/wavEncoder';
@@ -855,9 +855,11 @@ interface WaveformEditorProps {
     isCovered?: boolean;
     /** Opened from the Sample Mangler itself: no Mangler tool in here, it would be the mangler inside the mangler. */
     noMangler?: boolean;
+    /** Opens the Record window to put a new file in this slot. Playback fades out first. Absent: no button. */
+    onReplaceWithRecording?: () => void;
 }
 
-export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onClose, onSave, onSaveAsCopy, onDeleteVersion, onAssignVersion, onMoveVersionToPool, isDuplicate, onSaveUnique, metadata, onRenameFile, onDirtyStateChange, showToast, commitLabels = TAPE_COMMIT_LABELS, commitCleanTone = 'primary', transportActions, onOpenFullMangler, isCovered = false, noMangler = false }: WaveformEditorProps) => {
+export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onClose, onSave, onSaveAsCopy, onDeleteVersion, onAssignVersion, onMoveVersionToPool, isDuplicate, onSaveUnique, metadata, onRenameFile, onDirtyStateChange, showToast, commitLabels = TAPE_COMMIT_LABELS, commitCleanTone = 'primary', transportActions, onOpenFullMangler, isCovered = false, noMangler = false, onReplaceWithRecording }: WaveformEditorProps) => {
     const isCoveredRef = useRef(isCovered);
     useEffect(() => { isCoveredRef.current = isCovered; }, [isCovered]);
 
@@ -4035,6 +4037,17 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                             title="This file's versions">
                             <HistoryIcon size={13} /> {versions.length}
                         </button>
+                        {onReplaceWithRecording && (
+                            <button
+                                onClick={() => triggerSafePause(onReplaceWithRecording)}
+                                aria-label="Replace with recording"
+                                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-gray-700 text-[10px] font-bold uppercase tracking-widest text-gray-400
+                                    hover:border-synthux-red/60 hover:text-synthux-red transition-colors"
+                                title="Record a new file for this slot. The current one can stay in the Project Pool."
+                            >
+                                <Mic size={13} /> <span className="phone:hidden">Replace with recording</span>
+                            </button>
+                        )}
                         <button onClick={onClose} className="shrink-0 p-2 hover:bg-gray-800 rounded-full transition-colors" aria-label="Close the editor">✕</button>
                     </div>
                 </div>

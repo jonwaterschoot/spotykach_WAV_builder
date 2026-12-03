@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
     X, Mic, Square, Circle, Play, ZoomIn, ZoomOut, Maximize2, Scan, RotateCcw, AlertTriangle, Check, Loader2,
@@ -59,6 +59,8 @@ interface RecordModalProps {
     onCut: (targetId: string, cut: RecordedCut) => Promise<string | void>;
     /** File names already in the project pool and the user library. */
     takenNames?: readonly string[];
+    /** The host's word on what a target does, such as which file it replaces, above the window's own notices. */
+    banner?: ReactNode;
 }
 
 export const RecordModal = (props: RecordModalProps) =>
@@ -85,7 +87,7 @@ const LOST_MESSAGES = {
     muted: 'The input was paused by the system: a call, another app, or the tab was hidden.',
 };
 
-const RecordWindow = ({ onClose, targets, onCut, takenNames = [] }: RecordModalProps) => {
+const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: RecordModalProps) => {
     const unsupported = useMemo(recordingUnsupportedReason, []);
     const phone = useMemo(loadPhoneMode, []);
     const limitSeconds = phone ? TAKE_LIMIT_SECONDS.phone : TAKE_LIMIT_SECONDS.desktop;
@@ -678,6 +680,11 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [] }: RecordModalP
                 </div>
 
                 <div className="space-y-4 p-6">
+                    {banner && (
+                        <div className="rounded-lg border border-synthux-orange/30 bg-synthux-orange/10 px-3 py-2 text-sm text-gray-200">
+                            {banner}
+                        </div>
+                    )}
                     {notice && (
                         <div className="flex items-start gap-2 rounded-lg border border-synthux-yellow/30 bg-synthux-yellow/10 px-3 py-2 text-sm text-synthux-yellow">
                             <AlertTriangle size={16} className="mt-0.5 shrink-0" /> {notice}
