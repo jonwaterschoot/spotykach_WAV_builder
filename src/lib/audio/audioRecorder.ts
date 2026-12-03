@@ -3,9 +3,10 @@ import { loadRecorderWorklet, RECORDER_PROCESSOR, type RecorderMessage } from '.
 
 /**
  * Live recording from an input device (`getUserMedia`): a microphone, an audio
- * interface, a hardware loopback or a virtual cable. Takes stay in RAM as a list
- * of float32 blocks at the context's rate; only the range a cut needs is ever
- * copied out, so a 5-minute take is never held twice.
+ * interface, a hardware loopback or a virtual cable. Or from a share
+ * (`getDisplayMedia`): a tab's audio, or the system's with a whole screen.
+ * Takes stay in RAM as a list of float32 blocks at the context's rate; only the
+ * range a cut needs is ever copied out, so a 5-minute take is never held twice.
  */
 
 export type ChannelMode = 'stereo' | 'left' | 'right' | 'sum';
@@ -174,6 +175,16 @@ const MODES_KEY = 'record_channel_modes';
 export const loadInputDevice = (): string | undefined => appStorage.getItem(DEVICE_KEY) ?? undefined;
 export const saveInputDevice = (deviceId: string) => appStorage.setItem(DEVICE_KEY, deviceId);
 
+/** An input device, or a share of a tab, window or screen. */
+export type InputSource = 'device' | 'display';
+/** A share's stand-in for a device id: its channel mode is kept under it. */
+export const DISPLAY_SOURCE = 'display';
+const SOURCE_KEY = 'record_input_source';
+
+export const loadInputSource = (): InputSource =>
+    appStorage.getItem(SOURCE_KEY) === 'display' && shareAudioSupported() ? 'display' : 'device';
+export const saveInputSource = (source: InputSource) => appStorage.setItem(SOURCE_KEY, source);
+
 const loadModes = (): Record<string, ChannelMode> => {
     try { return JSON.parse(appStorage.getItem(MODES_KEY) ?? '{}') ?? {}; } catch { return {}; }
 };
@@ -198,6 +209,14 @@ export function recordingUnsupportedReason(): string | null {
     }
     return null;
 }
+
+/**
+ * Chromium on a computer can share a tab's audio. `userAgentData` is in Chromium
+ * only: Firefox and Safari have `getDisplayMedia` but share no audio. Phones have
+ * no share picker.
+ */
+export const shareAudioSupported = () =>
+    typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getDisplayMedia === 'function' && 'userAgentData' in navigator;
 
 /** True when the browser already allows the microphone, so opening it shows no prompt. */
 export async function microphoneAllowed(): Promise<boolean> {
@@ -227,6 +246,37 @@ export function describeInputError(error: unknown): string {
     }
 }
 
+/** What was shared: a tab, a window or a whole screen. */
+export type ShareSurface = 'browser' | 'window' | 'monitor';
+
+/** A share that came without audio: its audio box wasn't ticked, or the surface has none on this system. */
+export class NoShareAudio extends Error {
+    readonly surface: ShareSurface | undefined;
+    constructor(surface: ShareSurface | undefined) {
+        super('The share has no audio');
+        this.name = 'NoShareAudio';
+        this.surface = surface;
+    }
+}
+
+/** A share error as `[what failed] + [how to fix it]`. */
+export function describeShareError(error: unknown): string {
+    if (error instanceof NoShareAudio) {
+        return error.surface === 'browser'
+            ? 'The tab was shared without its audio. Share it again and leave its audio option ticked.'
+            : 'The share has no audio. Share a tab, or share the whole screen and tick its system audio option: Windows and ChromeOS have it, a Mac only on recent versions, Linux not at all.';
+    }
+    const name = error instanceof DOMException || error instanceof Error ? error.name : '';
+    switch (name) {
+        case 'NotAllowedError':
+            return 'Nothing was shared. Choose a tab or screen in Chrome’s picker, then Share.';
+        case 'InvalidStateError':
+            return 'Chrome only opens its share picker right after a click. Click Choose what to share.';
+        default:
+            return `The share couldn’t start (${error instanceof Error ? error.message : String(error)}). Try again, or share a tab.`;
+    }
+}
+
 /** An `open()` overtaken by a later `open()` or by `closeInput()`. Its stream is already stopped. */
 export class InputSuperseded extends Error {
     constructor() { super('Input open superseded'); this.name = 'InputSuperseded'; }
@@ -243,10 +293,26 @@ export async function listInputs(): Promise<InputDevice[]> {
 }
 
 export interface OpenInput {
+    source: InputSource;
+    /** `DISPLAY_SOURCE` for a share. */
     deviceId: string;
     label: string;
     sampleRate: number;
+    /** A share's surface. */
+    surface?: ShareSurface;
 }
+
+/** Chrome's share options, newer than TypeScript's DOM types. */
+interface ShareOptions extends DisplayMediaStreamOptions {
+    audio: MediaTrackConstraints & { suppressLocalAudioPlayback?: boolean };
+    systemAudio?: 'include' | 'exclude';
+    selfBrowserSurface?: 'include' | 'exclude';
+    surfaceSwitching?: 'include' | 'exclude';
+    monitorTypeSurfaces?: 'include' | 'exclude';
+}
+
+/** Voice processing off: echo cancellation and noise suppression sum to mono and clip transients, auto gain pumps. */
+const RAW_AUDIO = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
 
 export interface RecorderCallbacks {
     /** Input peaks (0 to 1) per channel, about 40 times a second, recording or not. */
@@ -254,9 +320,9 @@ export interface RecorderCallbacks {
     /** The take grew. */
     onProgress?: (take: Take) => void;
     /**
-     * The input went away: unplugged or permission revoked (`ended`), or paused by
-     * the system (`muted`: on a phone, a call or a hidden tab). A take in progress
-     * is already stopped and kept.
+     * The input went away: unplugged, permission revoked or the share stopped
+     * (`ended`), or paused by the system (`muted`: on a phone, a call or a hidden
+     * tab). A take in progress is already stopped and kept.
      */
     onInputLost?: (reason: 'ended' | 'muted', wasRecording: boolean) => void;
     /** The take reached its length cap and is stopped. */
@@ -295,26 +361,13 @@ export class AudioRecorder {
 
     /**
      * Opens `deviceId`, or the default input when it is gone. Asks for permission
-     * when the browser hasn't granted it yet. Voice processing is off: echo
-     * cancellation and noise suppression sum to mono and clip transients, and auto
-     * gain pumps.
+     * when the browser hasn't granted it yet.
      */
     async open(deviceId?: string): Promise<OpenInput> {
         this.closeInput();
         const token = this.openToken;
-        const overtaken = (stream: MediaStream) => {
-            if (token === this.openToken) return false;
-            stream.getTracks().forEach(t => t.stop());
-            return true;
-        };
         const constraints = (id?: string): MediaStreamConstraints => ({
-            audio: {
-                ...(id ? { deviceId: { exact: id } } : {}),
-                channelCount: { ideal: 2 },
-                echoCancellation: false,
-                noiseSuppression: false,
-                autoGainControl: false,
-            },
+            audio: { ...(id ? { deviceId: { exact: id } } : {}), channelCount: { ideal: 2 }, ...RAW_AUDIO },
             video: false,
         });
 
@@ -326,7 +379,51 @@ export class AudioRecorder {
             if (!deviceId || !gone) throw e;
             stream = await navigator.mediaDevices.getUserMedia(constraints());
         }
-        if (overtaken(stream)) throw new InputSuperseded();
+        const track = stream.getAudioTracks()[0];
+        return this.attach(stream, token, {
+            source: 'device', deviceId: track.getSettings().deviceId ?? deviceId ?? '', label: track.label,
+        });
+    }
+
+    /**
+     * Opens Chrome's share picker and keeps only the audio of what is picked: the
+     * video track stops at once, and Chrome's sharing bar stays up while the audio
+     * runs. Needs a click or key press just before. This app's own tab isn't
+     * offered, so its playback never comes back in.
+     */
+    async openDisplay(): Promise<OpenInput> {
+        this.closeInput();
+        const token = this.openToken;
+        const options: ShareOptions = {
+            video: true,
+            audio: { channelCount: { ideal: 2 }, ...RAW_AUDIO, suppressLocalAudioPlayback: false },
+            systemAudio: 'include',
+            selfBrowserSurface: 'exclude',
+            surfaceSwitching: 'exclude',
+            monitorTypeSurfaces: 'include',
+        };
+        const stream = await navigator.mediaDevices.getDisplayMedia(options);
+        const video = stream.getVideoTracks()[0];
+        const surface = video?.getSettings().displaySurface as ShareSurface | undefined;
+        for (const t of stream.getVideoTracks()) {
+            t.stop();
+            stream.removeTrack(t);
+        }
+        if (stream.getAudioTracks().length === 0) {
+            stream.getTracks().forEach(t => t.stop());
+            throw new NoShareAudio(surface);
+        }
+        return this.attach(stream, token, { source: 'display', deviceId: DISPLAY_SOURCE, label: '', surface });
+    }
+
+    /** Feeds `stream` to the worklet in a new context, unless a later open or a close overtook it. */
+    private async attach(stream: MediaStream, token: number, info: Omit<OpenInput, 'sampleRate'>): Promise<OpenInput> {
+        const overtaken = () => {
+            if (token === this.openToken) return false;
+            stream.getTracks().forEach(t => t.stop());
+            return true;
+        };
+        if (overtaken()) throw new InputSuperseded();
 
         // A new context after the stream: on iOS, opening the microphone switches
         // the audio session, and a context made before it can run at the wrong rate.
@@ -337,11 +434,11 @@ export class AudioRecorder {
             await loadRecorderWorklet(ctx);
         } catch (e) {
             // A later open may have closed this context under the load.
-            if (overtaken(stream)) throw new InputSuperseded();
+            if (overtaken()) throw new InputSuperseded();
             stream.getTracks().forEach(t => t.stop());
             throw e;
         }
-        if (overtaken(stream)) throw new InputSuperseded();
+        if (overtaken()) throw new InputSuperseded();
         void ctx.resume().catch(() => { /* resumed again on Record */ });
 
         this.blockFrames = Math.round(ctx.sampleRate / BLOCKS_PER_SECOND);
@@ -367,11 +464,12 @@ export class AudioRecorder {
 
         const track = stream.getAudioTracks()[0];
         track.addEventListener('ended', () => void this.lose(stream, 'ended'));
-        track.addEventListener('mute', () => void this.lose(stream, 'muted'));
+        // A share is never paused by the system the way a phone's microphone is.
+        if (info.source === 'device') track.addEventListener('mute', () => void this.lose(stream, 'muted'));
 
-        const settings = track.getSettings();
-        return { deviceId: settings.deviceId ?? deviceId ?? '', label: track.label, sampleRate: ctx.sampleRate };
+        return { ...info, sampleRate: ctx.sampleRate };
     }
+
 
     /** Stops the input and the browser's recording indicator. The context stays for audition. */
     closeInput() {

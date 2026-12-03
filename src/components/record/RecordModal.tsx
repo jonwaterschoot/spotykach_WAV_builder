@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
-    X, Mic, Square, Circle, Play, ZoomIn, ZoomOut, Maximize2, Scan, RotateCcw, AlertTriangle, Check, Loader2, Scissors,
+    X, Mic, Square, Circle, Play, ZoomIn, ZoomOut, Maximize2, Scan, RotateCcw, AlertTriangle, Check, Loader2, Scissors, ScreenShare,
 } from 'lucide-react';
 import {
     AudioRecorder, CHANNEL_MODES, CLIP_LEVEL, InputSuperseded, TAKE_LIMIT_SECONDS, TAKE_LIMIT_WARNING_SECONDS,
-    describeInputError, extractCut, listInputs, loadChannelMode, loadInputDevice, microphoneAllowed,
-    recordingUnsupportedReason, saveChannelMode, saveInputDevice,
-    type ChannelMode, type InputDevice, type OpenInput, type Take,
+    describeInputError, describeShareError, extractCut, listInputs, loadChannelMode, loadInputDevice, loadInputSource,
+    microphoneAllowed, recordingUnsupportedReason, saveChannelMode, saveInputDevice, saveInputSource, shareAudioSupported,
+    type ChannelMode, type InputDevice, type InputSource, type OpenInput, type ShareSurface, type Take,
 } from '../../lib/audio/audioRecorder';
 import { TakePlayer } from '../../lib/audio/takePlayer';
 import { barSeconds, LOOP_BPM_MAX, LOOP_BPM_MIN, tidyBpm } from '../../lib/audio/loopTempo';
@@ -106,12 +106,17 @@ const isTyping = (el: EventTarget | null) =>
 const LOST_MESSAGES = {
     ended: 'The input stopped: the device was unplugged or access was revoked.',
     muted: 'The input was paused by the system: a call, another app, or the tab was hidden.',
+    shareEnded: 'Sharing stopped: the shared tab or window closed, or Stop sharing was clicked.',
 };
+
+const SHARED: Record<ShareSurface, string> = { browser: 'A tab', window: 'A window', monitor: 'The whole screen' };
 
 const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: RecordModalProps) => {
     const unsupported = useMemo(recordingUnsupportedReason, []);
     const phone = useMemo(loadPhoneMode, []);
     const limitSeconds = phone ? TAKE_LIMIT_SECONDS.phone : TAKE_LIMIT_SECONDS.desktop;
+    const shareAllowed = useMemo(() => !phone && shareAudioSupported(), [phone]);
+    const [source, setSource] = useState<InputSource>(() => (shareAllowed ? loadInputSource() : 'device'));
 
     const recorderRef = useRef<AudioRecorder | null>(null);
     const recorder = () => (recorderRef.current ??= new AudioRecorder());
@@ -172,27 +177,44 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
 
     // --- Input
 
-    const openInput = async (deviceId?: string): Promise<OpenInput | null> => {
+    /** Opens `deviceId`, or with `from` a share, which asks Chrome's picker and needs a click just before. */
+    const openInput = async (deviceId?: string, from: InputSource = 'device'): Promise<OpenInput | null> => {
         setOpening(true);
         setError(null);
         try {
-            const info = await recorder().open(deviceId);
+            const info = from === 'display' ? await recorder().openDisplay() : await recorder().open(deviceId);
             setInput(info);
             setMonitor(false);
             setClipped({ left: false, right: false });
-            if (info.deviceId) saveInputDevice(info.deviceId);
             setMode(loadChannelMode(info.deviceId));
-            setDevices(await listInputs());
+            if (info.source === 'device') {
+                if (info.deviceId) saveInputDevice(info.deviceId);
+                setDevices(await listInputs());
+            }
             return info;
         } catch (e) {
             if (!(e instanceof InputSuperseded)) {
                 setInput(null);
-                setError(describeInputError(e));
+                setError(from === 'display' ? describeShareError(e) : describeInputError(e));
             }
             return null;
         } finally {
             setOpening(false);
         }
+    };
+
+    /** The source's input: a device as before, or a share, whose picker opens now. */
+    const openSource = (from = source) => openInput(from === 'device' ? (input?.deviceId ?? loadInputDevice()) : undefined, from);
+
+    /** A share opens its picker at once: the click that chose it lets Chrome ask. */
+    const changeSource = (next: InputSource) => {
+        if (next === source || phaseRef.current !== 'ready') return;
+        setSource(next);
+        saveInputSource(next);
+        setNotice(null);
+        recorder().closeInput();
+        setInput(null);
+        void openInput(next === 'device' ? loadInputDevice() : undefined, next);
     };
 
     const changeMode = (next: ChannelMode) => {
@@ -213,7 +235,7 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
         setError(null);
         let channelMode = mode;
         if (!recorder().isOpen) {
-            const info = await openInput(input?.deviceId ?? loadInputDevice());
+            const info = await openSource();
             if (!info) return;
             channelMode = loadChannelMode(info.deviceId);
         }
@@ -445,7 +467,8 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
         setSaved([]);
         setNotice(null);
         setPhase('ready');
-        void openInput(loadInputDevice());
+        // A share waits for its button or Record: its picker shouldn't pop up unasked.
+        if (source === 'device') void openInput(loadInputDevice());
     };
 
     const requestNewTake = () => {
@@ -456,8 +479,8 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
     useEscapeKey(() => void requestClose());
 
     // Callbacks and handlers outside React read the latest closures through this.
-    const latest = useRef({ endTake, toggleRecord, togglePlay, markAtPlayhead });
-    useEffect(() => { latest.current = { endTake, toggleRecord, togglePlay, markAtPlayhead }; });
+    const latest = useRef({ endTake, toggleRecord, togglePlay, markAtPlayhead, source });
+    useEffect(() => { latest.current = { endTake, toggleRecord, togglePlay, markAtPlayhead, source }; });
 
     useEffect(() => {
         if (unsupported) return;
@@ -473,11 +496,13 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
                 setElapsed(prev => (prev === tenths ? prev : tenths));
             },
             onInputLost: (reason, wasRecording) => {
+                const share = latest.current.source === 'display';
+                const message = share ? LOST_MESSAGES.shareEnded : LOST_MESSAGES[reason];
                 if (wasRecording) {
-                    void latest.current.endTake(`${LOST_MESSAGES[reason]} What was recorded is kept.`);
+                    void latest.current.endTake(`${message} What was recorded is kept.`);
                 } else {
                     setInput(null);
-                    setNotice(`${LOST_MESSAGES[reason]} Turn the input on to continue.`);
+                    setNotice(`${message} ${share ? 'Share again' : 'Turn the input on'} to continue.`);
                 }
             },
             onLimitReached: () => void latest.current.endTake(
@@ -485,8 +510,8 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
             ),
         };
         // An input the browser already allows opens at once, for the meter. Otherwise
-        // the prompt waits for Turn on input or Record.
-        void microphoneAllowed().then(ok => { if (ok) void openInput(loadInputDevice()); });
+        // the prompt waits for Turn on input or Record. A share always waits.
+        if (source === 'device') void microphoneAllowed().then(ok => { if (ok) void openInput(loadInputDevice()); });
 
         const onDevices = () => { if (r.isOpen) void listInputs().then(setDevices); };
         navigator.mediaDevices.addEventListener('devicechange', onDevices);
@@ -621,9 +646,81 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
     const iconButton = 'p-2 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800 transition-colors';
     const field = 'w-full rounded-lg border border-gray-700 bg-black/40 px-3 py-2 text-sm text-white outline-none focus:border-synthux-blue disabled:opacity-50';
 
+    const channelSelect = (
+        <label className="space-y-1 text-xs font-bold uppercase tracking-wide text-gray-500">
+            <span>Channels</span>
+            <select
+                value={mode}
+                onChange={e => changeMode(e.target.value as ChannelMode)}
+                disabled={phase !== 'ready'}
+                className={field}
+            >
+                {CHANNEL_MODES.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
+            </select>
+        </label>
+    );
+
+    const meter = (
+        <InputMeter
+            levels={levels}
+            clipped={clipped}
+            onResetClip={ch => setClipped(c => ({ ...c, [ch]: false }))}
+            unused={unusedChannel}
+        />
+    );
+
+    const shareButton = (label: string, primary: boolean) => (
+        <button
+            onClick={() => void openInput(undefined, 'display')}
+            disabled={opening || phase !== 'ready'}
+            className={primary ? `${button} bg-synthux-blue text-white hover:bg-blue-600` : quiet}
+        >
+            {opening ? <Loader2 size={16} className="animate-spin" /> : <ScreenShare size={16} />}
+            {label}
+        </button>
+    );
+
     const readyView = (
         <>
-            {!input ? (
+            {shareAllowed && (
+                <div className="flex flex-wrap items-center gap-3">
+                    <span className="text-xs font-bold uppercase tracking-wide text-gray-500">Source</span>
+                    <div className="flex overflow-hidden rounded-lg border border-gray-700" role="group" aria-label="Source">
+                        {([['device', 'Audio input'], ['display', 'Tab or screen']] as const).map(([id, label]) => (
+                            <button
+                                key={id}
+                                onClick={() => changeSource(id)}
+                                disabled={phase !== 'ready'}
+                                aria-pressed={source === id}
+                                className={`px-3 py-1.5 text-xs font-bold disabled:cursor-not-allowed ${source === id ? 'bg-synthux-blue text-white' : 'text-gray-400 hover:text-white'}`}
+                            >
+                                {label}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            {source === 'display' ? (!input ? (
+                <div className="flex flex-wrap items-center gap-3 rounded-xl border border-gray-800 bg-black/30 p-4">
+                    {shareButton('Choose what to share', true)}
+                    <span className="text-xs text-gray-400">Chrome asks for a tab or the whole screen. Leave its audio option ticked.</span>
+                </div>
+            ) : (
+                <div className="space-y-3">
+                    <div className="grid gap-3 sm:grid-cols-[1fr_12rem]">
+                        <div className="space-y-1">
+                            <span className="block text-xs font-bold uppercase tracking-wide text-gray-500">Sharing</span>
+                            <div className="flex flex-wrap items-center gap-3">
+                                <span className="text-sm text-white">{input.surface ? SHARED[input.surface] : 'Shared audio'}</span>
+                                {shareButton('Share something else', false)}
+                            </div>
+                        </div>
+                        {channelSelect}
+                    </div>
+                    {meter}
+                </div>
+            )) : !input ? (
                 <div className="flex flex-wrap items-center gap-3 rounded-xl border border-gray-800 bg-black/30 p-4">
                     <button
                         onClick={() => void openInput(loadInputDevice())}
@@ -649,24 +746,9 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
                                 {deviceOptions.map(d => <option key={d.deviceId} value={d.deviceId}>{d.label}</option>)}
                             </select>
                         </label>
-                        <label className="space-y-1 text-xs font-bold uppercase tracking-wide text-gray-500">
-                            <span>Channels</span>
-                            <select
-                                value={mode}
-                                onChange={e => changeMode(e.target.value as ChannelMode)}
-                                disabled={phase !== 'ready'}
-                                className={field}
-                            >
-                                {CHANNEL_MODES.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
-                            </select>
-                        </label>
+                        {channelSelect}
                     </div>
-                    <InputMeter
-                        levels={levels}
-                        clipped={clipped}
-                        onResetClip={ch => setClipped(c => ({ ...c, [ch]: false }))}
-                        unused={unusedChannel}
-                    />
+                    {meter}
                     <label className="flex items-center gap-2 text-sm text-gray-300">
                         <input type="checkbox" checked={monitor} onChange={e => changeMonitor(e.target.checked)} className="accent-synthux-blue" />
                         Monitor
@@ -700,7 +782,9 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
                         {phase === 'recording' ? 'Recording' : phase === 'stopping' ? 'Stopping…' : 'Ready'}
                     </div>
                     <div className="text-xs text-gray-500">
-                        Space or R to {phase === 'recording' ? 'stop' : 'record'}. Up to {formatSeconds(limitSeconds)} per take.
+                        {phase === 'recording' ? 'Space or R to stop.'
+                            : source === 'display' && !input ? 'Space or R asks what to share, then records.' : 'Space or R to record.'}
+                        {' '}Up to {formatSeconds(limitSeconds)} per take.
                     </div>
                 </div>
                 {phase === 'recording' && remaining <= TAKE_LIMIT_WARNING_SECONDS && (
@@ -712,13 +796,23 @@ const RecordWindow = ({ onClose, targets, onCut, takenNames = [], banner }: Reco
 
             <details className="text-xs text-gray-400">
                 <summary className="cursor-pointer select-none font-bold text-gray-500 hover:text-gray-300">Tips</summary>
-                <ul className="mt-2 list-disc space-y-1 pl-5">
-                    <li>Browsers see only inputs 1 and 2 of most interfaces. Route the source there, or use the interface’s loopback or mix channel.</li>
-                    <li>A single mic or guitar on input 1 arrives on the left only. Pick Mono (L) to record it on both sides.</li>
-                    <li>Watch the CLIP lights: set the input gain on the interface, the browser can’t change it.</li>
-                    <li>Monitoring through the browser adds delay. Use your interface’s direct monitoring when you can.</li>
-                    {phone && <li>For takes longer than {formatSeconds(limitSeconds)} or with the screen off, use your phone’s recorder app and open the file here.</li>}
-                </ul>
+                {source === 'display' ? (
+                    <ul className="mt-2 list-disc space-y-1 pl-5">
+                        <li>A tab’s audio works on every computer. The whole screen carries system audio on Windows and ChromeOS, on a Mac only with recent Chrome and macOS, and not on Linux.</li>
+                        <li>To record one app without the system’s other sounds, route it through a loopback (VB-Cable, BlackHole, a PipeWire monitor) and record that as an audio input.</li>
+                        <li>This app’s own tab can’t be shared, so its playback never ends up in a take.</li>
+                        <li>Stop sharing in Chrome’s bar ends a take and keeps what was recorded.</li>
+                    </ul>
+                ) : (
+                    <ul className="mt-2 list-disc space-y-1 pl-5">
+                        <li>Browsers see only inputs 1 and 2 of most interfaces. Route the source there, or use the interface’s loopback or mix channel.</li>
+                        <li>A single mic or guitar on input 1 arrives on the left only. Pick Mono (L) to record it on both sides.</li>
+                        <li>Watch the CLIP lights: set the input gain on the interface, the browser can’t change it.</li>
+                        <li>Monitoring through the browser adds delay. Use your interface’s direct monitoring when you can.</li>
+                        {shareAllowed && <li>For a tab’s or the computer’s own sound, pick Tab or screen as the source.</li>}
+                        {phone && <li>For takes longer than {formatSeconds(limitSeconds)} or with the screen off, use your phone’s recorder app and open the file here.</li>}
+                    </ul>
+                )}
             </details>
         </>
     );
