@@ -15,7 +15,7 @@ import type { CueSizeMode, ProjectConfig, UnknownConfigSetting } from '../types'
  */
 export const KNOWN_CONFIG_KEYS = [
     'MID_CH_A', 'MID_CH_B', 'MID_PS_A', 'MID_PS_B', 'PRE_LOAD', 'SLC_MN_A', 'SLC_MN_B',
-    'CUE_SM_A', 'CUE_SM_B', 'GRT_MX_A', 'GRT_MX_B',
+    'REC_NW_A', 'REC_NW_B', 'CUE_SM_A', 'CUE_SM_B', 'GRT_MX_A', 'GRT_MX_B',
 ] as const;
 
 const isKnownConfigKey = (key: string): boolean =>
@@ -40,6 +40,8 @@ export const generateConfigText = (config: ProjectConfig): string => {
     appendSetting('pre_load', config?.pre_load ?? DEFAULT_PROJECT_CONFIG.pre_load);
     appendSetting('slc_mn_a', config?.slc_mn_a ?? DEFAULT_PROJECT_CONFIG.slc_mn_a);
     appendSetting('slc_mn_b', config?.slc_mn_b ?? DEFAULT_PROJECT_CONFIG.slc_mn_b);
+    appendSetting('rec_nw_a', config?.rec_nw_a ?? DEFAULT_PROJECT_CONFIG.rec_nw_a);
+    appendSetting('rec_nw_b', config?.rec_nw_b ?? DEFAULT_PROJECT_CONFIG.rec_nw_b);
     // Opt-in: written only when set, never filled from a default.
     if (config?.cue_sm_a !== undefined) appendSetting('cue_sm_a', config.cue_sm_a);
     if (config?.cue_sm_b !== undefined) appendSetting('cue_sm_b', config.cue_sm_b);
@@ -85,6 +87,14 @@ export const completeProjectConfig = (stored?: Partial<ProjectConfig> | null): P
     return parseConfigText(`${generateConfigText(known)}\n${tail}`) ?? config;
 };
 
+/**
+ * Whether two stored configs write the same `config.txt`. A setting one of them was
+ * saved without counts as its default, so a project from before the setting existed
+ * still matches its newer copy.
+ */
+export const sameProjectConfig = (a?: Partial<ProjectConfig> | null, b?: Partial<ProjectConfig> | null): boolean =>
+    generateConfigText(completeProjectConfig(a)) === generateConfigText(completeProjectConfig(b));
+
 export const parseConfigText = (text: string): ProjectConfig | null => {
     try {
         const config: ProjectConfig = { ...DEFAULT_PROJECT_CONFIG };
@@ -107,6 +117,8 @@ export const parseConfigText = (text: string): ProjectConfig | null => {
             else if (key.startsWith('PRE_LOAD')) config.pre_load = val === '1';
             else if (key.startsWith('SLC_MN_A')) config.slc_mn_a = val === '1';
             else if (key.startsWith('SLC_MN_B')) config.slc_mn_b = val === '1';
+            else if (key.startsWith('REC_NW_A')) config.rec_nw_a = val === '1';
+            else if (key.startsWith('REC_NW_B')) config.rec_nw_b = val === '1';
             else if (key.startsWith('CUE_SM_A')) config.cue_sm_a = parseCueSizeMode(val);
             else if (key.startsWith('CUE_SM_B')) config.cue_sm_b = parseCueSizeMode(val);
             else if (key.startsWith('GRT_MX_A')) config.grt_mx_a = parseGritMix(val);

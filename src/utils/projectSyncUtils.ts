@@ -1,5 +1,6 @@
 import type { AppState, FileRecord, TapeColor } from '../types';
 import { TAPE_COLORS } from '../types';
+import { sameProjectConfig } from './configText';
 
 // ==========================================
 // TWO-WAY PROJECT SYNC UTILITY
@@ -159,8 +160,7 @@ export const compareProjectStates = (
     const localConfig = localState.projectConfig;
     const backupConfig = backupState?.projectConfig;
 
-    // Simple deep equals for config
-    const configMatch = JSON.stringify(localConfig || {}) === JSON.stringify(backupConfig || {});
+    const configMatch = sameProjectConfig(localConfig, backupConfig);
     let configStatus: 'same' | 'conflict' | 'local_only' | 'backup_only' = 'same';
 
     if (!localConfig && backupConfig) configStatus = 'backup_only';
@@ -357,7 +357,7 @@ export const quickCompareProjects = (
     if ((localData.projectNotes || '') !== (backupData.projectNotes || '')) return false;
 
     // Compare project config
-    if (JSON.stringify(localData.projectConfig || {}) !== JSON.stringify(backupData.projectConfig || {})) return false;
+    if (!sameProjectConfig(localData.projectConfig, backupData.projectConfig)) return false;
 
     // Compare each tape's slots and notes
     for (const color of TAPE_COLORS) {

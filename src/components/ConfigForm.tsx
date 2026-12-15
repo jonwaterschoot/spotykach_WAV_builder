@@ -203,6 +203,13 @@ export const ConfigForm: React.FC<ConfigFormProps> = ({
                             ))}
                         </Row>
 
+                        <Row label="Record right away" info="For Reel and Drift. Off, recording starts when the deck hears the input; on, it starts as soon as you press record. Firmware 1.4.2 or later; older firmware ignores it." infoKey="rec_nw" openInfo={openInfo} onInfo={toggleInfo}>
+                            {DECKS.map(d => (
+                                <Switch key={d} on={config[`rec_nw_${d}`]} label={`Deck ${d.toUpperCase()} record right away`}
+                                    onToggle={() => onChange({ ...config, [`rec_nw_${d}`]: !config[`rec_nw_${d}`] })} />
+                            ))}
+                        </Row>
+
                         <Row
                             label="Cue points"
                             info={<>

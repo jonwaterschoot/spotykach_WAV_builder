@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Record right away in `config.txt`.** A switch per deck (`rec_nw_a`/`rec_nw_b`) for Reel
+  and Drift: off, recording starts when the deck hears the input; on, it starts as soon as
+  you press record. Needs firmware 1.4.2; older firmware ignores it.
+
+### Fixed
+
+- **No false settings conflict in the backup sync** when one copy of a project was saved
+  before a `config.txt` setting existed. The missing setting counts as its default.
+
 ---
 
 ## [4.7.0] - 2026-12-03

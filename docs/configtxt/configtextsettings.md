@@ -18,6 +18,8 @@ The file name is `config.txt`, located on the root of the `SK` directory.
 | `pre_load` | `0/1` | Pre-load the last loaded/saved sample at power-on (Default: 1) |
 | `slc_mn_a` | `0/1` | Slice mode, Deck A: 1 disables polyphony, one slice at a time (Default: 0) |
 | `slc_mn_b` | `0/1` | Slice mode, Deck B: same as above (Default: 0) |
+| `rec_nw_a` | `0/1` | Recording in Reel and Drift, Deck A. 0: starts when the input is heard. 1: starts right away. Firmware 1.4.2+ (Default: 0) |
+| `rec_nw_b` | `0/1` | Recording in Reel and Drift, Deck B: same as above (Default: 0) |
 | `cue_sm_a` | `0/1/2` | Cue points, Deck A, for samples with more than one cue point. 0 ignore: cue points play no part. 1 snap: start and size snap to cue points, ALT frees the size. 2 free: start snaps, size is free, ALT snaps it. (Default: 0) Read since firmware 1.3.0. The builder only writes it when switched on in the editor. |
 | `cue_sm_b` | `0/1/2` | Cue points, Deck B: same as above (Default: 0) |
 | `grt_mx_a` | `0...10` | Grit mix at power-on, Deck A, in tenths (3 = 30%). Firmware 1.4.0+ (Default: 3) |

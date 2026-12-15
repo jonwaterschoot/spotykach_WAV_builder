@@ -19,7 +19,8 @@ import { calculateSyncDiff, scanDeviceChanges } from '../src/utils/importUtils';
 import { importedSnapshotSlot } from '../src/lib/card/cardSnapshot';
 import { getInitialState } from '../src/utils/initialState';
 import { assembleWav } from '../src/lib/audio/wavHeader';
-import type { AppState, FileRecord } from '../src/types';
+import { completeProjectConfig, generateConfigText, parseConfigText, sameProjectConfig } from '../src/utils/configText';
+import { DEFAULT_PROJECT_CONFIG, type AppState, type FileRecord, type ProjectConfig } from '../src/types';
 import { DirH } from './testFolder';
 
 let failures = 0;
@@ -273,6 +274,21 @@ const run = async () => {
         await exportSDStructure({ ...project(), cardSnapshot: undefined }, { card: dev.backend, directWrite: true, skMode: 'overwrite', includeProject: false, includeConfig: false });
         check(dev.files.get('2:0') === own, 'Pink 1, not in the preset, is untouched');
         check(dev.files.get('0:0') !== own && dev.files.size === 4, 'Blue 1 is replaced, nothing else removed', String(dev.files.size));
+    }
+
+    console.log('\nconfig.txt: record right away');
+    {
+        const parsed = parseConfigText('rec_nw_a\n0\n\nrec_nw_b\n1\n')!;
+        check(!parsed.rec_nw_a && parsed.rec_nw_b && !parsed.unknown, 'rec_nw_a and rec_nw_b are read per deck');
+        check(/rec_nw_a\n0\n\nrec_nw_b\n1\n/.test(generateConfigText(parsed)), 'and written back');
+        const older: Partial<ProjectConfig> = { ...DEFAULT_PROJECT_CONFIG };
+        delete older.rec_nw_a;
+        delete older.rec_nw_b;
+        check(/rec_nw_a\n0\n/.test(generateConfigText(completeProjectConfig(older))), 'a project from before the setting gets 0');
+        const kept = completeProjectConfig({ ...older, unknown: [{ key: 'rec_nw_a', value: '1' }] });
+        check(kept.rec_nw_a && !kept.unknown, 'a value kept while the key was unknown becomes the setting');
+        check(sameProjectConfig(older, DEFAULT_PROJECT_CONFIG), 'an older copy matches a newer one with the default');
+        check(!sameProjectConfig(older, { ...DEFAULT_PROJECT_CONFIG, rec_nw_a: true }), 'but not one that switched it on');
     }
 
     console.log('\nUSB: config.txt');

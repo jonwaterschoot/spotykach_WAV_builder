@@ -152,6 +152,8 @@ export interface ProjectConfig {
     pre_load: boolean; // Enable/disable pre-loading
     slc_mn_a: boolean; // Disable polyphony in Slice mode, deck A
     slc_mn_b: boolean; // Disable polyphony in Slice mode, deck B
+    rec_nw_a: boolean; // Reel and Drift: record right away instead of waiting for input, deck A. Firmware 1.4.2+
+    rec_nw_b: boolean; // Same, deck B
     /**
      * How a sample's own cue points steer start and size, per deck. Opt-in:
      * absent means the line is left out of config.txt and the device runs
@@ -186,6 +188,8 @@ export const DEFAULT_PROJECT_CONFIG: ProjectConfig = {
     pre_load: true,
     slc_mn_a: false,
     slc_mn_b: false,
+    rec_nw_a: false,
+    rec_nw_b: false,
     grt_mx_a: 3,
     grt_mx_b: 3,
 };
