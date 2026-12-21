@@ -32,6 +32,12 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
   - [ ] Open Import / Build and switch to Import SD: Import to pool is selected and nothing goes to the card. Back on Build SD, the standard build is selected again. A choice made by hand stays when switching.
   - [ ] Take only `config.txt` into the project, no slots: the project has the card's settings, and the log says so.
   - [ ] After any import from the card, Save shows unsaved changes. Before, closing or switching projects gave no warning.
+- [ ] Editor: cue points and cutting slices. Done on `feat/editor-cues`, not click-tested.
+  - [ ] Open a sliced file: its cue points show before any tool is open. **Cues** above the wave goes from lines to small marks to hidden, and the choice is still there after closing the editor.
+  - [ ] **Slicer / Cue** ▸ Cut slice: the slice's audio is gone, the other markers are still on their hits, and the version before it is in History.
+  - [ ] Cutter ▸ Pick slices: click slices to cut them, click again to keep them, then Preview and Apply.
+  - [ ] Type in a marker's time field with Delete and Backspace: only the text changes. Outside a field, Delete removes the marker under the mouse, or the start marker of the selected slice.
+  - [ ] A cut in the Cutter with the default crossfade: the slices behind it start on the hit. They were 10 ms late.
 - [x] `config.txt`: Record right away (`rec_nw_a`/`rec_nw_b`) tested on a device, passed (Dec 15).
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
