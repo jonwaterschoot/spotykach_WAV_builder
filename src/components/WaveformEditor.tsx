@@ -878,9 +878,11 @@ interface WaveformEditorProps {
     noMangler?: boolean;
     /** Opens the Record window to put a new file in this slot. Playback fades out first. Absent: no button. */
     onReplaceWithRecording?: () => void;
+    /** Closes the editor and opens the cleanup of the whole project. */
+    onCleanUpProject?: () => void;
 }
 
-export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onClose, onSave: saveVersion, onSaveAsCopy, onDeleteVersion, onAssignVersion, onMoveVersionToPool, isDuplicate, onSaveUnique, metadata, onRenameFile, onDirtyStateChange, showToast, commitLabels = TAPE_COMMIT_LABELS, commitCleanTone = 'primary', transportActions, onOpenFullMangler, isCovered = false, noMangler = false, onReplaceWithRecording }: WaveformEditorProps) => {
+export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onClose, onSave: saveVersion, onSaveAsCopy, onDeleteVersion, onAssignVersion, onMoveVersionToPool, isDuplicate, onSaveUnique, metadata, onRenameFile, onDirtyStateChange, showToast, commitLabels = TAPE_COMMIT_LABELS, commitCleanTone = 'primary', transportActions, onOpenFullMangler, isCovered = false, noMangler = false, onReplaceWithRecording, onCleanUpProject }: WaveformEditorProps) => {
     const isCoveredRef = useRef(isCovered);
     useEffect(() => { isCoveredRef.current = isCovered; }, [isCovered]);
 
@@ -4146,6 +4148,18 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                         <p className="text-sm text-gray-400">
                             Current: "{versionName(activeVersionId)}". Undo in the editor can't go back to a removed version.
                         </p>
+                        {onCleanUpProject && (
+                            <p className="text-sm text-gray-400">
+                                All files of the project at once:{' '}
+                                {/* It closes the editor, which drops unsaved edits. */}
+                                <button type="button" disabled={isDirty} onClick={() => { setShowCleanVersions(false); onCleanUpProject(); }}
+                                    title={isDirty ? 'Save or discard your edits first: this closes the editor' : 'Closes the editor. Also in Project ▸ Advanced'}
+                                    className="font-bold text-synthux-blue hover:underline disabled:text-gray-500 disabled:no-underline disabled:cursor-not-allowed">
+                                    Clean Up Project
+                                </button>
+                                {isDirty && <span className="text-gray-500"> (after saving or discarding your edits)</span>}
+                            </p>
+                        )}
                     </>}
                     confirmLabel={`Remove ${versionsToClean(keepOriginal).length}`}
                     isDestructive={true}

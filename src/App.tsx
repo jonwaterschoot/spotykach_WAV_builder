@@ -5961,6 +5961,7 @@ function App({ onExitToHub }: AppProps) {
                           onOpenFullMangler={() => openMangler(null)}
                           isCovered={showMangler || recordFrom !== null}
                           onReplaceWithRecording={() => openRecorder({ kind: 'editor', color: currentTapeColor, slotId: activeSlotId!, fileId: activeFile.id })}
+                          onCleanUpProject={() => { setActiveSlotId(null); void handleCleanupProject(); }}
                         />
                       );
                     })()}
