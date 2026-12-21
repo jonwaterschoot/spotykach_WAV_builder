@@ -60,18 +60,23 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
   - [x] Record two or more parts into slots with one click: one Ctrl+Z takes them out again.
   - [x] After Clean Up Project, or after opening another project, Undo and Redo are off.
   - [x] Fixed on the same branch: a file deleted within a second of adding it to a slot stays deleted. On a window under 1180 px wide, the header's last buttons are on screen: the app's name makes way.
-- [ ] From the click-test notes (Dec 21). Done on `fix/click-test-notes`, not click-tested.
-  - [ ] Hold Ctrl+Z on the tapes, in the editor and in the Mangler's sequencer: one press is one step. The repeat comes from the system's keyboard settings, so the app ignores it.
-  - [ ] Move a slot, then Ctrl+Z: Save is off again. Save, undo, redo: on, then off. A changed note or setting keeps it on.
-  - [ ] Edit a file, close the editor and save: Save goes off. It stayed on before.
-  - [ ] `config.txt`: Cue points and One slice at a time are together under Slice mode, and the text behind ⓘ is larger.
-  - [ ] Editor: more room between Replace with recording and the ✕.
-- [ ] Lists of steps, and cleaning up versions. Done on `feat/undo-lists`, not click-tested.
-  - [ ] Studio: the arrow right of Undo and Redo opens the list. Click a step to go there, also to undone ones (struck through). It stays open while you move slots, and the slots show through it.
-  - [ ] The step that was saved says "saved". Going there turns Save off.
-  - [ ] Editor ▸ History ▸ Actions: every marker, cut, volume and pitch edit, and the versions between them. Click one to go there, also back over a version.
-  - [ ] Editor ▸ History ▸ Versions ▸ Clean up: keeps the original and the current version, or only the current one. Off when there is nothing in between.
-  - [ ] Keep only the current version, close the editor, then Ctrl+Z on the tapes: the original is back.
+- [x] From the click-test notes (Dec 21). Done on `fix/click-test-notes`. Click-tested (Dec 21).
+  - [x] Hold Ctrl+Z on the tapes, in the editor and in the Mangler's sequencer: one press is one step. The repeat comes from the system's keyboard settings, so the app ignores it.
+  - [x] Move a slot, then Ctrl+Z: Save is off again. Save, undo, redo: on, then off. A changed note or setting keeps it on.
+  - [x] Edit a file, close the editor and save: Save goes off. It stayed on before.
+  - [x] `config.txt`: Cue points and One slice at a time are together under Slice mode, and the text behind ⓘ is larger.
+  - [x] Editor: more room between Replace with recording and the ✕.
+- [x] Lists of steps, and cleaning up versions. Done on `feat/undo-lists`. Click-tested (Dec 21).
+  - [x] Studio: the arrow right of Undo and Redo opens the list. Click a step to go there, also to undone ones (struck through). It stays open while you move slots, and the slots show through it.
+  - [x] The step that was saved says "saved". Going there turns Save off.
+  - [x] Editor ▸ History ▸ Actions: every marker, cut, volume and pitch edit, and the versions between them. Click one to go there, also back over a version.
+  - [x] Editor ▸ History ▸ Versions ▸ Clean up: keeps the original and the current version, or only the current one. Off when there is nothing in between.
+  - [x] Keep only the current version, close the editor, then Ctrl+Z on the tapes: the original is back.
+- [ ] From the second click-test notes (Dec 21). Done on `feat/undo-lists` (the link) and `feat/config-window`, not click-tested.
+  - [ ] Editor ▸ History ▸ Versions ▸ Clean up: the dialog links to Clean Up Project, which closes the editor. With unsaved edits the link is off and says why.
+  - [ ] `config.txt` window: drag an edge or the corner to resize it. Narrow, the file moves below the settings. Close and open it again, or reload: same size.
+  - [ ] Its card and USB buttons are one row each, with Done on the right.
+  - [ ] Studio at 820 px wide with USB on: the Settings button is on screen. Notes shows only its icon below 1024 px.
 - [x] `config.txt`: Record right away (`rec_nw_a`/`rec_nw_b`) tested on a device, passed (Dec 15).
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
