@@ -5197,23 +5197,27 @@ function App({ onExitToHub }: AppProps) {
               }
             }
           }
+        }
 
-          // Apply config import if requested
-          const currentDiff = syncDiff;
-          if (options.includeConfig && options.configDecision === 'pull_to_slot' && currentDiff?.config?.remoteConfigText) {
-            try {
-              const { parseConfigText } = await import('./utils/exportUtils');
-              const parsedConfig = parseConfigText(currentDiff.config.remoteConfigText);
-              if (parsedConfig) newState.projectConfig = parsedConfig;
-            } catch (e) {
-              console.warn("Failed to parse remote config during import", e);
-            }
+        // The card's settings into the project, with or without a slot to import.
+        const cardConfigText = options.includeConfig && options.configDecision === 'pull_to_slot'
+          ? syncDiff?.config?.remoteConfigText : undefined;
+        if (cardConfigText) {
+          const { parseConfigText } = await import('./utils/exportUtils');
+          const parsedConfig = parseConfigText(cardConfigText);
+          if (parsedConfig) {
+            newState.projectConfig = parsedConfig;
+            transfer.log('↓ config.txt  settings taken into the project');
+          } else {
+            transfer.log("config.txt on the card can't be read. The project keeps its settings.", 'warn');
           }
+        }
 
+        if (importEntries.length > 0 || cardConfigText) {
           // Commit state change early so export reflects the new slots if needed
           // Though exportSDStructure uses projectState (shallow clone of current state), 
-          // we'll update it here to be sure.
-          markSystemUpdate();
+          // we'll update it here to be sure. Counts as an unsaved change: the project on
+          // disk doesn't have what came from the card yet.
           setState(newState);
         }
 
