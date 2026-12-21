@@ -21,6 +21,7 @@ import { HARDWARE_MAX_SECONDS } from '../../submission/validate';
 import { claimFileName, sanitizeFileName } from '../../utils/fileName';
 import { LIBRARY_DIR, RECORDINGS_FOLDER, cleanFolder } from '../../utils/libraryFolder';
 import { appStorage } from '../../utils/storageNamespace';
+import { isTyping } from '../../utils/keyboard';
 import { ConfirmModal } from '../ConfirmModal';
 import { ScrubNumber } from '../ScrubNumber';
 import { SmartTagInput } from '../SmartTagInput';
@@ -108,11 +109,6 @@ const formatBars = (bars: number) => {
     const whole = Math.round(bars);
     return Math.abs(bars - whole) < 0.005 ? `${whole} bar${whole === 1 ? '' : 's'}` : `${bars.toFixed(2)} bars`;
 };
-
-/** Text entry, where R and Space are typed. On a focused checkbox, as on a button, the window's keys still work. */
-const isTyping = (el: EventTarget | null) =>
-    el instanceof HTMLElement && (el.isContentEditable || /^(TEXTAREA|SELECT)$/.test(el.tagName)
-        || (el instanceof HTMLInputElement && !/^(checkbox|radio|button|range)$/.test(el.type)));
 
 const LOST_MESSAGES = {
     ended: 'The input stopped: the device was unplugged or access was revoked.',

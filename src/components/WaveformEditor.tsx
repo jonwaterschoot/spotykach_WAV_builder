@@ -5076,11 +5076,12 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                                     <div className="text-xs font-bold text-gray-400 w-12 bg-gray-900/50 rounded py-0.5 text-center">0.000</div>
                                                                 ) : (
                                                                     <>
-                                                                        <input
-                                                                            type="text"
-                                                                            value={slicePoints[activeSliceIdx - 1]?.toFixed(3) || ''}
-                                                                            onChange={(e) => handleSliceMarkerChange(activeSliceIdx - 1, parseFloat(e.target.value))}
-                                                                            className="w-12 text-center bg-gray-800 text-red-400 text-xs font-bold py-0.5 rounded focus:outline-none focus:ring-1 focus:ring-red-500"
+                                                                        <ScrubNumber
+                                                                            value={slicePoints[activeSliceIdx - 1] ?? 0} step={0.001} width="w-20"
+                                                                            min={slicePoints[activeSliceIdx - 2] ?? 0} max={slicePoints[activeSliceIdx] ?? editorDuration}
+                                                                            disabled={isSlicerLocked} ariaLabel={`Marker ${activeSliceIdx - 1 + 1}, seconds`}
+                                                                            onChange={(v) => handleSliceMarkerChange(activeSliceIdx - 1, v)}
+                                                                            onHover={(on) => setHelpText(on ? "Marker time in seconds: drag or click to type" : "")}
                                                                         />
                                                                         <button
                                                                             onClick={() => handleRemoveSliceMarker(activeSliceIdx - 1)}
@@ -5106,11 +5107,12 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                                     <div className="text-xs font-bold text-gray-400 w-12 bg-gray-900/50 rounded py-0.5 text-center">{editorDuration.toFixed(3)}</div>
                                                                 ) : (
                                                                     <>
-                                                                        <input
-                                                                            type="text"
-                                                                            value={slicePoints[activeSliceIdx]?.toFixed(3) || ''}
-                                                                            onChange={(e) => handleSliceMarkerChange(activeSliceIdx, parseFloat(e.target.value))}
-                                                                            className="w-12 text-center bg-gray-800 text-red-400 text-xs font-bold py-0.5 rounded focus:outline-none focus:ring-1 focus:ring-red-500"
+                                                                        <ScrubNumber
+                                                                            value={slicePoints[activeSliceIdx] ?? 0} step={0.001} width="w-20"
+                                                                            min={slicePoints[activeSliceIdx - 1] ?? 0} max={slicePoints[activeSliceIdx + 1] ?? editorDuration}
+                                                                            disabled={isSlicerLocked} ariaLabel={`Marker ${activeSliceIdx + 1}, seconds`}
+                                                                            onChange={(v) => handleSliceMarkerChange(activeSliceIdx, v)}
+                                                                            onHover={(on) => setHelpText(on ? "Marker time in seconds: drag or click to type" : "")}
                                                                         />
                                                                         <button
                                                                             onClick={() => handleRemoveSliceMarker(activeSliceIdx)}

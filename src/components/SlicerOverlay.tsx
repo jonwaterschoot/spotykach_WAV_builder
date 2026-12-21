@@ -1,5 +1,6 @@
 import React, { useRef, useCallback, useState, useEffect } from 'react';
 import { isCoarsePointer } from '../utils/touchGestures';
+import { isTyping } from '../utils/keyboard';
 
 interface SlicerOverlayProps {
     points: number[]; // time positions in seconds
@@ -113,19 +114,20 @@ const SlicerOverlay: React.FC<SlicerOverlayProps> = ({
         onActiveSliceChange(foundIdx);
     }, [active, onActiveSliceChange, getMouseX, xToTime, points]);
 
-    // Delete key removes hovered/closest point (simplified: remove last added)
+    // Delete removes the marker under the mouse, or else the one the selected slice starts at.
     useEffect(() => {
         if (!active || isLocked) return;
         const handleKeyDown = (e: KeyboardEvent) => {
-            if ((e.key === 'Delete' || e.key === 'Backspace') && points.length > 0) {
-                // Remove last point as a simple UX
-                e.preventDefault();
-                onPointsChange(points.slice(0, -1));
-            }
+            if ((e.key !== 'Delete' && e.key !== 'Backspace') || e.repeat || isTyping(e.target)) return;
+            const target = hoverIdx ?? (activeSliceIdx ?? 0) - 1;
+            if (target < 0 || target >= points.length) return;
+            e.preventDefault();
+            onPointsChange(points.filter((_, i) => i !== target));
+            setHoverIdx(null);
         };
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [active, isLocked, points, onPointsChange]);
+    }, [active, isLocked, points, onPointsChange, hoverIdx, activeSliceIdx]);
 
     if ((!active && !showAlways) || width <= 0 || duration <= 0) return null;
 

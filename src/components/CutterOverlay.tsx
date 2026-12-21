@@ -1,5 +1,6 @@
 import React, { useRef, useCallback, useState, useEffect } from 'react';
 import { isCoarsePointer } from '../utils/touchGestures';
+import { isTyping } from '../utils/keyboard';
 
 export interface CutRegion {
     id: string;
@@ -225,7 +226,7 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
     useEffect(() => {
         if (!active || isPreviewing) return;
         const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Delete' || e.key === 'Backspace') {
+            if ((e.key === 'Delete' || e.key === 'Backspace') && !isTyping(e.target)) {
                 const hasSelected = regions.some(r => r.selected);
                 if (hasSelected) {
                     e.preventDefault();

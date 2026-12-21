@@ -1,4 +1,5 @@
 import React, { useRef, useCallback, useState, useEffect } from 'react';
+import { isTyping } from '../utils/keyboard';
 
 export interface PitchRegion {
     id: string;
@@ -282,7 +283,7 @@ const PitchOverlay: React.FC<PitchOverlayProps> = ({
     useEffect(() => {
         if (!active) return;
         const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Delete' || e.key === 'Backspace') {
+            if ((e.key === 'Delete' || e.key === 'Backspace') && !isTyping(e.target)) {
                 const hasSelected = regions.some(r => r.selected);
                 if (hasSelected) {
                     e.preventDefault();
