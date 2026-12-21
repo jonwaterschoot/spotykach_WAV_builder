@@ -1314,8 +1314,11 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         setLoopMarkers('keep');
         setSyncFadePerBeat(0);
         setHasLoopInteracted(false);
-        if (initialSlicePoints) setSlicePoints([...initialSlicePoints]);
-        
+        setPitchRegions([]);
+        setPitchSemitones(0);
+        setSlicePoints([...initialSlicePoints]);
+        setTempo(initialTempo);
+
         setIsPreviewing(false);
         setIsPreviewingEQ(false);
         setIsPreviewingLimiter(false);
@@ -1357,6 +1360,8 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     const [isPreviewingLoop, setIsPreviewingLoop] = useState(false);
 
     const isMounted = useRef(false);
+    /** The version being loaded or on screen, for the async steps of loading one. */
+    const currentBlobRef = useRef<Blob | null>(null);
     const initTimeout = useRef<NodeJS.Timeout | null>(null);
     const playbackStartTimeRef = useRef(0);
     const isPausingRef = useRef(false);
@@ -1410,6 +1415,9 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     // Re-initialize when currentBlob changes (e.g. loading a version)
     useEffect(() => {
         isMounted.current = true;
+        currentBlobRef.current = currentBlob;
+        // The tools wait for the new audio: an edit made now would be an edit of the old one.
+        setOriginalBuffer(null);
         // Whatever was being auditioned, this blob is not it.
         clearPreviewFlags();
 
@@ -1435,12 +1443,8 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         };
     }, [currentBlob]); // Depend on currentBlob, not slot.blob directly
 
-    // Reset State on Blob Change
+    // What was done to the version on screen
     useEffect(() => {
-        setFadeIn(0);
-        setFadeOut(0);
-        // Automation reset handled above
-        // Load processing state from version if available
         const currentVersion = versions.find(v => v.id === loadedVersionId);
         if (currentVersion?.processing) {
             setHasNormalized(currentVersion.processing.includes('normalized'));
@@ -1449,8 +1453,12 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             setHasNormalized(false);
             setHasTrimmed(false);
         }
+    }, [loadedVersionId, versions]);
 
-        // Clear tool states on blob change
+    // The tools start over with each version. Not when another one is only deleted or added.
+    useEffect(() => {
+        setFadeIn(0);
+        setFadeOut(0);
         setPitchRegions([]);
         setPreviewPitchRegions([]);
         setIsPreviewing(false);
@@ -1463,7 +1471,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         setLoopBpmSource('');
         setLoopBarCount(null);
         setHasTrimInteracted(false);
-    }, [currentBlob, loadedVersionId, versions]);
+    }, [currentBlob, loadedVersionId]);
 
     // If slot.blob changes from parent (e.g. external update?), sync it.
     useEffect(() => {
@@ -1611,19 +1619,17 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         activeToolRef.current = activeTool;
     }, [activeTool]);
 
-    // Sync slices and tempo from metadata when tool opened or version changed
+    // Slices and tempo from the file, when a version is loaded
     useEffect(() => {
-        if (activeTool === 'slicer' || activeVersionId) {
-            // Markers are the cuts between slices: the file's cue at 0 is the start, not a marker.
-            const metaSlices = ((internalMetadata || metadata)?.slicePoints || []).filter(p => p > 0);
-            const metaTempo = (internalMetadata || metadata)?.tempo || null;
+        // Markers are the cuts between slices: the file's cue at 0 is the start, not a marker.
+        const metaSlices = ((internalMetadata || metadata)?.slicePoints || []).filter(p => p > 0);
+        const metaTempo = (internalMetadata || metadata)?.tempo || null;
 
-            setSlicePoints([...metaSlices]);
-            setInitialSlicePoints([...metaSlices]);
-            setTempo(metaTempo);
-            setInitialTempo(metaTempo);
-        }
-    }, [activeTool, activeVersionId, metadata?.slicePoints, internalMetadata?.slicePoints, metadata?.tempo, internalMetadata?.tempo]);
+        setSlicePoints([...metaSlices]);
+        setInitialSlicePoints([...metaSlices]);
+        setTempo(metaTempo);
+        setInitialTempo(metaTempo);
+    }, [activeVersionId, loadedVersionId, internalMetadata, metadata?.slicePoints, metadata?.tempo]);
 
     const initEditor = async () => {
         if (!containerRef.current || !currentBlob || !isMounted.current) return;
@@ -1632,9 +1638,9 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         if (currentBlob instanceof File || currentBlob instanceof Blob) {
             const file = currentBlob instanceof File ? currentBlob : new File([currentBlob], 'temp.wav', { type: 'audio/wav' });
             const meta = await readWavMetadata(file);
-            if (meta) {
-                setInternalMetadata(meta);
-            }
+            if (currentBlobRef.current !== currentBlob) return;
+            // Null too: a file without tags falls back to the project's, not to the version before it.
+            setInternalMetadata(meta);
         }
 
         // Cleanup old
@@ -1837,8 +1843,9 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             if (!isMounted.current) return;
             const ctx = new AudioContext();
             const decoded = await ctx.decodeAudioData(arrayBuffer);
-            setOriginalBuffer(decoded);
             ctx.close();
+            // A long file can still be decoding when another version is loaded.
+            if (currentBlobRef.current === currentBlob) setOriginalBuffer(decoded);
 
         } catch (e) {
             console.error(e);

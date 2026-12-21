@@ -130,8 +130,9 @@ interface LooseFileEditorProps {
   /** Back to whatever opened the editor — Browse's pool, or the picker below. */
   onClose: () => void;
   /**
-   * Fires on every applied edit, not on a button. The host that owns this file — the
-   * Browse pool — keeps its copy current, so closing the editor never drops work.
+   * Fires on every applied edit and every return to another version, not on a button. The
+   * host that owns this file (the Browse pool) keeps its copy current, so closing the
+   * editor never drops work.
    */
   onEdited?: (edited: { blob: Blob; duration: number; name: string }) => void;
   /** Shown under the editor's title, e.g. which pack the sample came from. */
@@ -249,14 +250,13 @@ export const LooseFileEditor: React.FC<LooseFileEditorProps> = ({ file, onClose,
     onEdited?.({ blob, duration, name: record.name });
   }, [onEdited, record.name]);
 
-  /** The version sidebar's one meaningful action here: go back to the original. */
+  /** Another version becomes the file: from the sidebar, or by undo. The host's copy follows, as with an edit. */
   const handleAssignVersion = useCallback((versionId: string) => {
-    setRecord(prev => (
-      prev.versions.some(v => v.id === versionId)
-        ? { ...prev, currentVersionId: versionId }
-        : prev
-    ));
-  }, []);
+    const version = record.versions.find(v => v.id === versionId);
+    if (!version) return;
+    setRecord(prev => ({ ...prev, currentVersionId: versionId }));
+    if (version.blob) onEdited?.({ blob: version.blob, duration: version.duration, name: record.name });
+  }, [onEdited, record.versions, record.name]);
 
   const handleRename = useCallback((_fileId: string, name: string) => {
     setRecord(prev => ({ ...prev, name }));
