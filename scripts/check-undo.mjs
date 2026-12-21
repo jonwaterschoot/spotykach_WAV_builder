@@ -12,7 +12,7 @@
  */
 
 import { arrived, edited, newHistory, newTrail, nextStop, previousStop, redone, undone, wentBack, wentForward } from '../src/utils/history.ts';
-import { newProjectHistory, projectEdited, projectRedone, projectUndone } from '../src/utils/projectHistory.ts';
+import { isUnsaved, newProjectHistory, projectEdited, projectRedone, projectSaved, projectUndone, withoutSteps } from '../src/utils/projectHistory.ts';
 
 let failures = 0;
 const check = (ok, label, detail = '') => {
@@ -230,6 +230,28 @@ change('Add 2 files', {}, { d: file('d'), e: file('e') });
     check(projectEdited(h, { ...h.app, projectNotes: 'x' }).past.length === 1, 'an edit that changes no slot or file is not a step');
     for (let i = 0; i < 130; i++) h = projectEdited(h, put(h.app, { 'Blue 2': i % 2 ? 'c' : null }));
     check(h.past.length <= 100, 'at most 100 steps', String(h.past.length));
+}
+
+section('Is there something to save');
+{
+    const move = (h, to) => projectEdited(h, put(h.app, { 'Blue 2': to }));
+    const touch = h => ({ ...h, app: { ...h.app, projectNotes: 'x' }, touched: true });
+    const un = (h, want, label) => check(isUnsaved(h) === want, label);
+    const h0 = newProjectHistory(project()), h1 = move(h0, 'c'), saved = projectSaved(h1);
+    un(h0, false, 'opened: no'); un(h1, true, 'changed: yes');
+    un(projectUndone(h1), false, 'undone: no'); un(projectRedone(projectUndone(h1)), true, 'redone: yes');
+    un(saved, false, 'saved: no'); un(projectUndone(saved), true, 'undone past the save: yes'); un(projectRedone(projectUndone(saved)), false, 'redone to the save: no');
+    un(move(projectUndone(saved), 'b'), true, 'another change in its place: yes'); un(projectUndone(move(projectUndone(saved), 'b')), true, 'and that undone: still yes');
+    un(projectUndone(touch(h1)), true, 'a note typed in between: yes, also after undo');
+    un(projectSaved(touch(h1)), false, 'saved with the note: no');
+    un(withoutSteps(h1), true, 'steps cleared, not saved: yes'); un(withoutSteps(saved), false, 'steps cleared after a save: no');
+    let h = projectSaved(h0);
+    for (let i = 0; i < 101; i++) h = move(h, i % 2 ? 'b' : 'c');
+    for (let i = 0; i < 100; i++) h = projectUndone(h);
+    check(h.past.length === 0 && isUnsaved(h), 'more steps than undo keeps: all undone is not what was saved');
+    const save = (g, id) => projectEdited(g, put(g.app, {}, { a: { versions: [...g.app.files.a.versions, version(id)], currentVersionId: id } }), 'edit:1');
+    un(save(projectSaved(save(h0, 'a2')), 'a3'), true, 'another save in the same visit to the editor: yes');
+    un(projectEdited(save(h0, 'a2'), put(save(h0, 'a2').app, {}, { a: { currentVersionId: 'a1' } }), 'edit:1'), false, 'the edit undone in the editor: no');
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');

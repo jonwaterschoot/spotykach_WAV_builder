@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { AppState } from '../types';
 import { getInitialState } from '../utils/initialState';
-import { newProjectHistory, projectEdited, projectRedone, projectUndone, type ProjectStep } from '../utils/projectHistory';
+import { isUnsaved, newProjectHistory, projectEdited, projectRedone, projectSaved, projectUndone, withoutSteps, type ProjectStep } from '../utils/projectHistory';
 import { getDirectoryHandle } from '../utils/storageUtils';
 import { logger } from '../utils/logger';
 import { appStorage } from '../utils/storageNamespace';
@@ -24,8 +24,9 @@ export interface ProjectSession {
   // ── The project itself ────────────────────────────────────────────────────
   state: AppState;
   /**
-   * Changes the project without a step to undo. A state rather than a function is
-   * another project (loaded, created, restored): undo starts over there.
+   * Changes the project without a step to undo, as an unsaved change. A state rather
+   * than a function is another project (loaded, created, restored), as it is on disk:
+   * undo starts over there.
    */
   setState: Dispatch<SetStateAction<AppState>>;
 
@@ -70,20 +71,17 @@ export interface ProjectSession {
   setCurrentProjectName: Dispatch<SetStateAction<string | undefined>>;
 
   // ── Dirty tracking ────────────────────────────────────────────────────────
+  /** False again when undo or redo brings back what was saved. */
   hasUnsavedChanges: boolean;
-  setHasUnsavedChanges: Dispatch<SetStateAction<boolean>>;
+  /** The project as it is now is on disk. */
+  markSaved: () => void;
   isEditorDirty: boolean;
   setIsEditorDirty: Dispatch<SetStateAction<boolean>>;
   /**
-   * Exempt the next state change from the dirty flag.
-   *
-   * Loading a project, hydrating from IndexedDB and background hashing all write
-   * `state` without the user having changed anything, and none of them should light
-   * up the Save button. Call immediately before the `setState` in question.
+   * Changes the project without a step and without lighting up Save: what the app
+   * adds on its own, such as content hashes.
    */
-  markSystemUpdate: () => void;
-  /** `markSystemUpdate` and `setState` in one, which is how it is used most often. */
-  applySystemUpdate: (next: SetStateAction<AppState>) => void;
+  applySystemUpdate: (update: (prev: AppState) => AppState) => void;
 }
 
 /**
@@ -112,14 +110,11 @@ export function useProjectSession(): ProjectSession {
   const [currentProjectName, setCurrentProjectName] = useState<string | undefined>(
     () => appStorage.getItem('spotykach_current_project') || undefined
   );
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [isEditorDirty, setIsEditorDirty] = useState(false);
   /** True once the mount-time IDB load has resolved — see the auto-save effect. */
   const [isHydrated, setIsHydrated] = useState(false);
 
   const projectRootHandleRef = useRef<FileSystemDirectoryHandle | null>(null);
-  const isFirstRender = useRef(true);
-  const isSystemUpdate = useRef(false);
   const isAutoSaving = useRef(false);
   const pendingSnapshot = useRef<AppState | null>(null);
 
@@ -143,22 +138,16 @@ export function useProjectSession(): ProjectSession {
   const setState = useCallback((next: SetStateAction<AppState>) => setHistory(h => {
     if (typeof next !== 'function') return newProjectHistory(next);
     const app = next(h.app);
-    return app === h.app ? h : { ...h, app };
+    return app === h.app ? h : { ...h, app, touched: true };
   }), []);
+  const applySystemUpdate = useCallback((update: (prev: AppState) => AppState) =>
+    setHistory(h => ({ ...h, app: update(h.app) })), []);
   const editProject = useCallback((update: (prev: AppState) => AppState, group?: string) =>
     setHistory(h => projectEdited(h, update(h.app), group)), []);
   const undoProject = useCallback(() => setHistory(projectUndone), []);
   const redoProject = useCallback(() => setHistory(projectRedone), []);
-  const clearUndo = useCallback(() => setHistory(h => newProjectHistory(h.app)), []);
-
-  const markSystemUpdate = useCallback(() => {
-    isSystemUpdate.current = true;
-  }, []);
-
-  const applySystemUpdate = useCallback((next: SetStateAction<AppState>) => {
-    isSystemUpdate.current = true;
-    setState(next);
-  }, [setState]);
+  const clearUndo = useCallback(() => setHistory(withoutSteps), []);
+  const markSaved = useCallback(() => setHistory(projectSaved), []);
 
   // Which project is current survives a reload; the project's *contents* do not,
   // and are read back off disk.
@@ -178,25 +167,6 @@ export function useProjectSession(): ProjectSession {
     logger.setWorkHandle(workHandle);
   }, [workHandle]);
 
-  /**
-   * Dirty tracking.
-   *
-   * Declared before the load effect below on purpose: on mount this one runs first
-   * and burns `isFirstRender`, so the hydrating `setState` that follows is caught by
-   * the `isSystemUpdate` branch rather than by the first-render one.
-   */
-  useEffect(() => {
-    if (isFirstRender.current) {
-      isFirstRender.current = false;
-      return;
-    }
-    if (isSystemUpdate.current) {
-      isSystemUpdate.current = false;
-      return;
-    }
-    setHasUnsavedChanges(true);
-  }, [state]);
-
   // Whatever the last session left in IndexedDB, with the pre-IDB localStorage copy
   // as a fallback for sessions old enough to predate it.
   useEffect(() => {
@@ -206,7 +176,7 @@ export function useProjectSession(): ProjectSession {
       loadStateFromDB().then(saved => {
         if (cancelled) return;
         if (saved) {
-          applySystemUpdate(saved);
+          setState(saved);
           setIsHydrated(true);
           return;
         }
@@ -217,7 +187,7 @@ export function useProjectSession(): ProjectSession {
         }
         try {
           const parsed = JSON.parse(savedLS);
-          if (parsed.files && parsed.tapes) applySystemUpdate(parsed);
+          if (parsed.files && parsed.tapes) setState(parsed);
         } catch (e) {
           console.error(e);
         }
@@ -226,7 +196,7 @@ export function useProjectSession(): ProjectSession {
     });
 
     return () => { cancelled = true; };
-  }, [applySystemUpdate]);
+  }, [setState]);
 
   /**
    * Auto-save — Phase 7, step 2.
@@ -321,11 +291,10 @@ export function useProjectSession(): ProjectSession {
     isRestoreResolved,
     currentProjectName,
     setCurrentProjectName,
-    hasUnsavedChanges,
-    setHasUnsavedChanges,
+    hasUnsavedChanges: isUnsaved(history),
+    markSaved,
     isEditorDirty,
     setIsEditorDirty,
-    markSystemUpdate,
     applySystemUpdate,
   };
 }

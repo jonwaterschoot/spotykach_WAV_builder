@@ -137,9 +137,9 @@ function App({ onExitToHub }: AppProps) {
     projectRootHandleRef,
     restorableHandles, isRestoreResolved,
     currentProjectName, setCurrentProjectName,
-    hasUnsavedChanges, setHasUnsavedChanges,
+    hasUnsavedChanges, markSaved,
     isEditorDirty, setIsEditorDirty,
-    markSystemUpdate,
+    applySystemUpdate,
   } = useProjectSession();
 
   /**
@@ -1128,10 +1128,8 @@ function App({ onExitToHub }: AppProps) {
 
       // Merge with current running state specifics if needed? 
       // No, replace state.
-      markSystemUpdate();
       setState(loadedState);
       setCurrentProjectName(projectName);
-      setHasUnsavedChanges(false); // Clean state after load
       setShowProjectManager(false);
       setViewMode('all'); // A different project opens on the overview, not on whichever tape the last one left behind.
 
@@ -1264,7 +1262,6 @@ function App({ onExitToHub }: AppProps) {
       // 5. Load blank state into UI map
       setState(emptyState);
       setCurrentProjectName(projectName);
-      setHasUnsavedChanges(false);
       setViewMode('all');
       showToast("Empty Project Created", "success");
 
@@ -1311,7 +1308,7 @@ function App({ onExitToHub }: AppProps) {
       setState(prev => collapseVersionHistoryOnSave(prev));
 
       setCurrentProjectName(projectName);
-      setHasUnsavedChanges(false);
+      markSaved();
       showToast("Project Created & Saved", 'success');
 
       // Refresh found projects list?
@@ -1409,7 +1406,6 @@ function App({ onExitToHub }: AppProps) {
           if (currentProjectName === projectName) {
             setCurrentProjectName(undefined);
             setState(getInitialState());
-            setHasUnsavedChanges(false);
           }
 
           await scanProjects(workHandle, sdHandle);
@@ -1500,7 +1496,7 @@ function App({ onExitToHub }: AppProps) {
           currentProjectName
         );
         setState(prev => collapseVersionHistoryOnSave(prev));
-        setHasUnsavedChanges(false);
+        markSaved();
       }
 
       showToast(`Cleaned ${removedFilesCount} files and ${removedVersionsCount} history versions. Project saved.`, 'success');
@@ -1778,10 +1774,8 @@ function App({ onExitToHub }: AppProps) {
       await scanProjects(workHandle, sdHandle);
     }
 
-    markSystemUpdate();
     setState(newState);
     setCurrentProjectName(finalName);
-    setHasUnsavedChanges(false);
     setShowPresetsPanel(false);
     setViewMode('all'); // A preset fills all six tapes — show them.
 
@@ -2217,9 +2211,8 @@ function App({ onExitToHub }: AppProps) {
       }
       if (hashes.size === 0) return;
 
-      markSystemUpdate(); // Prevent "Unsaved Changes" toast for background hashing
       // Only the hashes go in: a file may be deleted, renamed or edited while they were made.
-      setState(prev => ({
+      applySystemUpdate(prev => ({
         ...prev,
         files: Object.fromEntries(Object.entries(prev.files).map(([id, file]) => [id,
           file.versions.some(v => hashes.has(v.id))
@@ -2396,7 +2389,7 @@ function App({ onExitToHub }: AppProps) {
 
     adoptWorkFolder(handle);
     setCurrentProjectName(undefined);
-    setHasUnsavedChanges(false);
+    markSaved();
     showToast(`Work Folder Set: ${handle.name}`, 'success');
     await handleSmartScan(handle);
 
@@ -2648,7 +2641,6 @@ function App({ onExitToHub }: AppProps) {
         }
       };
     });
-    setHasUnsavedChanges(true);
   };
   // Save File Version Handler (Bakes changes into existing file record)
   const handleSaveFile = (newBlob: Blob, duration: number, description?: string, isDirty: boolean = true, processing: ('normalized' | 'trimmed' | 'looped' | 'eq' | 'limited' | 'cut' | 'sliced')[] = []) => {
@@ -2681,8 +2673,6 @@ function App({ onExitToHub }: AppProps) {
         }
       }
     }), editorVisit());
-    console.log(`[handleSaveFile] Setting hasUnsavedChanges=true, isEditorDirty=false`);
-    setHasUnsavedChanges(true);
     setIsEditorDirty(false);
     showToast("Edit Saved", 'success');
   };
@@ -2737,8 +2727,6 @@ function App({ onExitToHub }: AppProps) {
       };
     });
 
-    console.log(`[handleSaveUnique] Setting hasUnsavedChanges=true, isEditorDirty=false`);
-    setHasUnsavedChanges(true); // Explicitly mark project as unsaved
     setIsEditorDirty(false);
     showToast("Created Unique Copy", 'success');
 
@@ -2806,8 +2794,6 @@ function App({ onExitToHub }: AppProps) {
         }
       };
     });
-    console.log(`[handleSaveAsCopy] Setting hasUnsavedChanges=true`);
-    setHasUnsavedChanges(true);
     showToast("Saved copy to pool", 'success');
   };
 
@@ -2839,7 +2825,6 @@ function App({ onExitToHub }: AppProps) {
         }
       };
     }, editorVisit());
-    setHasUnsavedChanges(true);
   };
 
   const handleAssignVersion = (versionId: string, quiet = false) => {
@@ -2854,7 +2839,6 @@ function App({ onExitToHub }: AppProps) {
         }
       }
     }), editorVisit());
-    setHasUnsavedChanges(true);
     if (!quiet) showToast("Version Assigned to Slot 🫡", "success");
   };
 
@@ -2912,7 +2896,6 @@ function App({ onExitToHub }: AppProps) {
         }
       };
     });
-    setHasUnsavedChanges(true);
     showToast("Version moved to Unassigned Pool", "success");
   };
 
@@ -2994,8 +2977,7 @@ function App({ onExitToHub }: AppProps) {
       });
 
       if (resolvedCount > 0) {
-        markSystemUpdate();
-        setState(prev => ({
+        applySystemUpdate(prev => ({
           ...prev,
           files: nextFiles
         }));
@@ -3329,7 +3311,7 @@ function App({ onExitToHub }: AppProps) {
         setState(prev => collapseVersionHistoryOnSave(prev));
 
         showToast("Project Saved Successfully", 'success');
-        setHasUnsavedChanges(false);
+        markSaved();
         return true;
       } catch (e: any) {
         console.error(e);
@@ -3877,7 +3859,6 @@ function App({ onExitToHub }: AppProps) {
 
       return { ...prev, files: nextFiles, tapes: nextTapes };
     });
-    setHasUnsavedChanges(true); // Mark project as dirty after slot movement
   };
 
   // Handle Drop on "View All" Icon (Auto-Fill first free slot)
@@ -3943,7 +3924,6 @@ function App({ onExitToHub }: AppProps) {
 
       return { ...prev, files: nextFiles, tapes: nextTapes };
     });
-    setHasUnsavedChanges(true); // Mark project as dirty after slot movement
   };
 
 
@@ -5789,7 +5769,6 @@ function App({ onExitToHub }: AppProps) {
                                 }
                               }
                             }));
-                            setHasUnsavedChanges(true);
                           }}
                           minHeight="150px"
                         />
@@ -5871,7 +5850,6 @@ function App({ onExitToHub }: AppProps) {
                               [color]: { ...prev.tapes[color], notes: note }
                             }
                           }));
-                          setHasUnsavedChanges(true);
                         }}
                         onRenameFile={handleRenameFile}
                         missingFileIds={missingFileIds}
@@ -6414,7 +6392,6 @@ function App({ onExitToHub }: AppProps) {
           config={state.projectConfig || { ...DEFAULT_PROJECT_CONFIG }}
           onChange={(config) => {
             setState(prev => ({ ...prev, projectConfig: config }));
-            setHasUnsavedChanges(true);
           }}
           projects={foundProjects}
           currentProjectName={currentProjectName}
@@ -6511,7 +6488,6 @@ function App({ onExitToHub }: AppProps) {
                     value={state.projectNotes || ''}
                     onChange={(val) => {
                       setState((prev: AppState) => ({ ...prev, projectNotes: val }));
-                      setHasUnsavedChanges(true);
                     }}
                     minHeight="200px"
                     placeholder="Add main project notes here..."
@@ -6562,7 +6538,6 @@ function App({ onExitToHub }: AppProps) {
                                       [color]: { ...prev.tapes[color], notes: val }
                                     }
                                   }));
-                                  setHasUnsavedChanges(true);
                                 }}
                                 minHeight="100px"
                                 placeholder={`Add notes for ${color} tape...`}
@@ -6642,7 +6617,6 @@ function App({ onExitToHub }: AppProps) {
               });
               return { ...prev, files: next.files, tapes: nextTapes };
             });
-            setHasUnsavedChanges(true);
           }
           setMissingFilesWarning(null);
         }}
@@ -6657,7 +6631,6 @@ function App({ onExitToHub }: AppProps) {
               }]
             });
             const file = await handle.getFile();
-            markSystemUpdate();
             setState((prev: AppState) => {
               const next = { ...prev, files: { ...prev.files } };
               const fileRecord = next.files[asset.fileId];
@@ -6669,7 +6642,6 @@ function App({ onExitToHub }: AppProps) {
               }
               return next;
             });
-            setHasUnsavedChanges(true);
 
             setMissingFilesWarning(prev => {
               if (!prev) return null;

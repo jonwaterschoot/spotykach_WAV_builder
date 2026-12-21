@@ -32,6 +32,7 @@ interface Change {
 }
 
 export interface ProjectStep extends Change {
+    id: number;
     /** What it did, for the button and the message: "Move KICK to Blue 3". */
     label: string;
     /** Consecutive edits of one group are one step: the saves of one visit to the editor. */
@@ -43,9 +44,29 @@ export interface ProjectHistory {
     past: ProjectStep[];
     /** Next first. */
     future: ProjectStep[];
+    /** The id of the last step made. */
+    lastId: number;
+    /** The step before the oldest one in `past`: 0, or the last one that LIMIT dropped. */
+    base: number;
+    /** The step the project was at when it was saved or opened. */
+    saved: number;
+    /** Changed since then without a step: notes, settings, the card record. */
+    touched: boolean;
 }
 
-export const newProjectHistory = (app: AppState): ProjectHistory => ({ app, past: [], future: [] });
+/** A project as it is on disk. */
+export const newProjectHistory = (app: AppState): ProjectHistory =>
+    ({ app, past: [], future: [], lastId: 0, base: 0, saved: 0, touched: false });
+
+const position = (h: ProjectHistory) => h.past.at(-1)?.id ?? h.base;
+
+/** Undo and redo can bring the project back to what was saved: then there is nothing to save. */
+export const isUnsaved = (h: ProjectHistory) => h.touched || position(h) !== h.saved;
+
+export const projectSaved = (h: ProjectHistory): ProjectHistory => ({ ...h, saved: position(h), touched: false });
+
+/** The project as it is, without the steps. */
+export const withoutSteps = (h: ProjectHistory): ProjectHistory => ({ ...newProjectHistory(h.app), touched: isUnsaved(h) });
 
 const sameConfig = (a?: ProjectConfig, b?: ProjectConfig) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -140,16 +161,15 @@ function describe({ slots, files, config }: Change, projectFiles: AppState['file
 export function projectEdited(h: ProjectHistory, app: AppState, group?: string): ProjectHistory {
     if (app === h.app) return h;
     const change = changeBetween(h.app, app);
-    if (isEmpty(change)) return { ...h, app };
+    if (isEmpty(change)) return { ...h, app, touched: true };
     const last = h.past.at(-1);
     const joins = group !== undefined && last?.group === group;
     const step = joins ? merged(last, change) : change;
     const past = joins ? h.past.slice(0, -1) : h.past;
-    return {
-        app,
-        past: isEmpty(step) ? past : [...past, { ...step, group, label: describe(step, app.files) }].slice(-LIMIT),
-        future: [],
-    };
+    if (isEmpty(step)) return { ...h, app, past, future: [] };
+    const id = h.lastId + 1;
+    const all = [...past, { ...step, id, group, label: describe(step, app.files) }];
+    return { ...h, app, past: all.slice(-LIMIT), future: [], lastId: id, base: all.at(-LIMIT - 1)?.id ?? h.base };
 }
 
 /**
@@ -205,12 +225,12 @@ export function projectUndone(h: ProjectHistory): ProjectHistory {
     const last = h.past.at(-1);
     if (!last) return h;
     const { app, step } = applied(h.app, last, 'before');
-    return { app, past: h.past.slice(0, -1), future: [step, ...h.future] };
+    return { ...h, app, past: h.past.slice(0, -1), future: [step, ...h.future] };
 }
 
 export function projectRedone(h: ProjectHistory): ProjectHistory {
     const [next, ...future] = h.future;
     if (!next) return h;
     const { app, step } = applied(h.app, next, 'after');
-    return { app, past: [...h.past, step], future };
+    return { ...h, app, past: [...h.past, step], future };
 }
