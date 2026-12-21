@@ -2195,44 +2195,31 @@ function App({ onExitToHub }: AppProps) {
 
   // --- Background Hashing for Duplicate Detection ---
   useEffect(() => {
-    let changed = false;
-    const nextFiles = { ...state.files };
-
     const runHashScan = async () => {
-      // Find all file versions that are assigned to slots but missing a hash
-      const assignedFileIds = new Set<string>();
-      Object.values(state.tapes).forEach(tape => {
-        tape.slots.forEach(slot => {
-          if (slot.fileId) assignedFileIds.add(slot.fileId);
-        });
-      });
-
-      for (const fileId of assignedFileIds) {
-        const file = nextFiles[fileId];
-        if (!file) continue;
-
-        const version = file.versions.find(v => v.id === file.currentVersionId);
-        if (version && version.blob && !version.hash) {
-          try {
-            const h = await hashBlob(version.blob);
-            // Update the version in our local copy
-            const updatedVersions = file.versions.map(v => 
-              v.id === version.id ? { ...v, hash: h } : v
-            );
-            nextFiles[fileId] = { ...file, versions: updatedVersions };
-            changed = true;
-          } catch (e) {
-            console.warn(`Failed to hash file ${file.name}`, e);
-          }
+      const assigned = new Set(Object.values(state.tapes).flatMap(tape => tape.slots.flatMap(s => s.fileId ?? [])));
+      const hashes = new Map<string, string>(); // by version id
+      for (const fileId of assigned) {
+        const file = state.files[fileId];
+        const version = file?.versions.find(v => v.id === file.currentVersionId);
+        if (!version?.blob || version.hash) continue;
+        try {
+          hashes.set(version.id, await hashBlob(version.blob));
+        } catch (e) {
+          console.warn(`Failed to hash file ${file.name}`, e);
         }
       }
+      if (hashes.size === 0) return;
 
-      if (changed) {
-        // Use functional update to avoid capturing stale state, 
-        // though we are careful with nextFiles here.
-        markSystemUpdate(); // Prevent "Unsaved Changes" toast for background hashing
-        setState(prev => ({ ...prev, files: { ...prev.files, ...nextFiles } }));
-      }
+      markSystemUpdate(); // Prevent "Unsaved Changes" toast for background hashing
+      // Only the hashes go in: a file may be deleted, renamed or edited while they were made.
+      setState(prev => ({
+        ...prev,
+        files: Object.fromEntries(Object.entries(prev.files).map(([id, file]) => [id,
+          file.versions.some(v => hashes.has(v.id))
+            ? { ...file, versions: file.versions.map(v => hashes.has(v.id) ? { ...v, hash: hashes.get(v.id) } : v) }
+            : file,
+        ])),
+      }));
     };
 
     runHashScan();
