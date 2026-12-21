@@ -113,6 +113,9 @@ function parseTapeColor(slotId: string) {
     return m ? { color: m[1], num: parseInt(m[2]) } : { color: 'Gray', num: 0 };
 }
 
+/** The preset a tab starts on. */
+const firstPreset = (mode: 'import' | 'push'): QuickPreset => mode === 'import' ? 'import_pool_only' : 'push_sync';
+
 function defaultPrimary(status: SlotRow['status'], preset: QuickPreset, _mode: 'import' | 'push' = 'push', staleHeader = false): SKPrimaryDecision {
     switch (preset) {
         case 'import_pool_only':
@@ -587,7 +590,7 @@ export const ExportPreviewModal: React.FC<ExportPreviewModalProps> = ({
 
     useEscapeKey(onClose, isOpen);
 
-    const initialPreset: QuickPreset = defaultPreset ?? (mode === 'import' ? 'import_pool_only' : 'push_sync');
+    const initialPreset: QuickPreset = defaultPreset ?? firstPreset(mode);
 
 
     const buildRows = useCallback((preset: QuickPreset, currentMode: 'import' | 'push'): SlotRow[] => {
@@ -714,15 +717,11 @@ export const ExportPreviewModal: React.FC<ExportPreviewModalProps> = ({
         shownDiff.current = diff;
         setIsCustomOverride(false);
         setRescueBeforeClean(false);
-        const preset: QuickPreset = mode === 'import' ? 'import_pool_only' : 'push_sync';
+        const preset = firstPreset(mode);
         setRows(buildRows(preset, mode));
         setConfigDecision(diff.config ? defaultPrimary(diff.config.status as SlotRow['status'], preset, mode) : 'skip');
         setNotesDecision(notesDefault(diff.notes?.status as SlotRow['status'] | undefined, preset));
     }, [diff, buildRows, mode]);
-
-    const handleModeToggle = (m: 'import' | 'push') => {
-        setMode(m);
-    };
 
     const setPrimary = useCallback((id: string, primary: SKPrimaryDecision) => {
         setIsCustomOverride(false);
@@ -762,6 +761,16 @@ export const ExportPreviewModal: React.FC<ExportPreviewModalProps> = ({
         return presets.find(p => syncMatchPreset(rows, diff.config?.status as any, configDecision, p, rescueBeforeClean,
             diff.notes?.status as SlotRow['status'] | undefined, notesDecision)) ?? 'custom';
     }, [rows, configDecision, notesDecision, diff.config, diff.notes, mode, isCustomOverride, rescueBeforeClean]);
+
+    /**
+     * The other tab starts on its own first preset. Choices made by hand stay: they
+     * say per slot where a file goes, which reads the same on both tabs.
+     */
+    const handleModeToggle = (m: 'import' | 'push') => {
+        if (m === mode) return;
+        setMode(m);
+        if (currentPreset !== 'custom') applyPreset(firstPreset(m));
+    };
 
     const visibleRows = showAll ? rows : rows.filter(r => r.status !== 'MATCH' && r.status !== 'EMPTY');
 
