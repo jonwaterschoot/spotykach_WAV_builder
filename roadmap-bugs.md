@@ -28,7 +28,7 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
   - [x] Import SD ▸ Import to pool: both are on Skip. Import, and the card's `README.md` and `config.txt` are still the other project's.
   - [x] Click → on `config.txt`: the README row says "With this build", and the count at the bottom goes up by two. Skip undoes both.
   - [x] Build SD: Skip on `config.txt` leaves the card's settings. The README is written with every build, as before.
-- [x] Build & Import, fixed on the same branch, not click-tested:
+- [x] Build & Import, fixed on the same branch. Click-tested (Dec 21).
   - [x] Open Import / Build and switch to Import SD: Import to pool is selected and nothing goes to the card. Back on Build SD, the standard build is selected again. A choice made by hand stays when switching.
   - [x] Take only `config.txt` into the project, no slots: the project has the card's settings, and the log says so.
   - [x] After any import from the card, Save shows unsaved changes. Before, closing or switching projects gave no warning.
@@ -45,8 +45,7 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
   - [x] The same for Automation and Pitch. Discard can be undone too.
   - [x] Move a marker, Save to File, then Ctrl+Z: the marker moves back, and the file is on the version before the save.
   - [x] Type in a marker's time field: Ctrl+Z there only changes the text.
-  - [ ] Hold Ctrl+Z: it stops at the last unsaved edit and doesn't run on through the versions.
-     - holding works like a keystroke repeat, needs a fix!
+  - [x] Hold Ctrl+Z: failed, it ran through all steps. Fixed on `fix/click-test-notes`, see below.
   - [x] Change the EQ and press Ctrl+Z: a message says undo doesn't cover it. Same for Trim/Fade, Limiter and Loop.
   - [x] Edit a slice from the Mangler's sequencer: Ctrl+Z works in the editor only. After closing it, in the sequencer again.
   - [ ] On a phone: Undo and Redo are at the end of the zoom row.
@@ -61,33 +60,22 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
   - [x] Record two or more parts into slots with one click: one Ctrl+Z takes them out again.
   - [x] After Clean Up Project, or after opening another project, Undo and Redo are off.
   - [x] Fixed on the same branch: a file deleted within a second of adding it to a slot stays deleted. On a window under 1180 px wide, the header's last buttons are on screen: the app's name makes way.
+- [ ] From the click-test notes (Dec 21). Done on `fix/click-test-notes`, not click-tested.
+  - [ ] Hold Ctrl+Z on the tapes, in the editor and in the Mangler's sequencer: one press is one step. The repeat comes from the system's keyboard settings, so the app ignores it.
+  - [ ] Move a slot, then Ctrl+Z: Save is off again. Save, undo, redo: on, then off. A changed note or setting keeps it on.
+  - [ ] Edit a file, close the editor and save: Save goes off. It stayed on before.
+  - [ ] `config.txt`: Cue points and One slice at a time are together under Slice mode, and the text behind ⓘ is larger.
+  - [ ] Editor: more room between Replace with recording and the ✕.
+- [ ] Lists of steps, and cleaning up versions. Done on `feat/undo-lists`, not click-tested.
+  - [ ] Studio: the arrow right of Undo and Redo opens the list. Click a step to go there, also to undone ones (struck through). It stays open while you move slots, and the slots show through it.
+  - [ ] The step that was saved says "saved". Going there turns Save off.
+  - [ ] Editor ▸ History ▸ Actions: every marker, cut, volume and pitch edit, and the versions between them. Click one to go there, also back over a version.
+  - [ ] Editor ▸ History ▸ Versions ▸ Clean up: keeps the original and the current version, or only the current one. Off when there is nothing in between.
+  - [ ] Keep only the current version, close the editor, then Ctrl+Z on the tapes: the original is back.
 - [x] `config.txt`: Record right away (`rec_nw_a`/`rec_nw_b`) tested on a device, passed (Dec 15).
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
 - [ ] Code health: one item per session, from the list below.
-
-**Click test notes**
-
-- config.txt editor: the two items ´Cue points´ and ´Slice: one at a time´ 
-  - they could be grouped / listed below each other
-  - the names? should we use Cue in both names of their title? or group them under CUE?
-  - the help texts, are very small, we could add an enlarge icon to maginfy the help text ort just make the help texts larger as they are hidden by default
-
-Editor:
-- History column:
-  - we could say we have two types of history, the actions and the intemediary saved steps
-  - it might be good to add the option to have two history lists, one witht the actions as well
-  - For the saved files / versions: add a clean button in the editors history tab, it suggests to keep original + last edit, a modal holds to confirm, with the choice to keep only last step.
-  - add more margin between "replace with recording" and the "X" button.
-
-- History in main tapes view: 
-  - next to the undu redo buttons: add a button with modal / menu that shows the list of undo-able items. clicking in that list goes to that step. If it overlaps the view making it semi transparant might help if it involves moving slots around.
-  - if an undo brings back to the saved state, the save button shouldn't be highlighted anymore.
-
-
-- Holding CTRL+Z is running through all steps, like a normal held key repeats keystrokes (is this an os dependand setting? Check)
-
-
 
 ## Bugs
 
@@ -124,7 +112,7 @@ Details and line references: [docs/optimization-plan.md](docs/optimization-plan.
 
 - **Filename case:** SD writes `1.WAV`, downloads are lowercase, and the firmware reads both.
 - **Restructure, not rebuild:** decided in v4.
-- **Cleanup** stays in Project ▸ Advanced, not in the editor.
+- **Cleanup** of the project stays in Project ▸ Advanced, not in the editor. The editor's Clean up only removes versions of the open file (Dec 21).
 - **No auto-deploy:** pushing to main doesn't publish; `npm run deploy` does. Reasons in [deployment_guidelines.md](docs/deployment_guidelines.md) §2.
 - **`storageNamespace.ts` stays:** 41 call sites, and it keys the saved folder handles.
 - **Import and export (Nov 26):** a project file carries the original and the current version of each file, Replace on import overwrites after a confirmation, audio files stay an export choice, Browser Cache Mode warns and offers a work folder, and presets are made only through Prepare a submission. → [Decisions](docs/import-export-plan.md#decisions-2026-11-26)

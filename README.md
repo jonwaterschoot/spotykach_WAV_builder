@@ -33,7 +33,7 @@ The app opens on a hub, grouped by what you came to do:
 -   **USB transfer**: with [firmware 1.4.0](https://www.synthux.academy/firmware/spotykach/spotykach/v1.4.0) or later, reach the card while it stays in the Spotykach, through its rear USB port: the slots, `config.txt`, the card's README and `SK/project.json` (one file is at most 32 KB over USB; a project of more than about 115 samples gets a shorter `project.json`). On by default; Settings ▸ System turns it off. The card reader is faster (about 35 s per full slot over USB) and still the only route for the project copy and the SK backup; connect directly to a USB-A port, not through a hub.
 -   **Audio Processing**: drag and drop any audio format, with automatic conversion to 48 kHz stereo 32-bit float WAV.
 -   **Tape-Based Organization**: 6 color-coded tapes with 6 slots each, mirroring the hardware, with notes per tape and per project in `project.json`.
--   **Undo on the tapes**: Ctrl+Z and Ctrl+Shift+Z, or the buttons in the header, step through the changes to the slots and the pool: moves, renames, imports, edits and deleted files. The steps last until you open another project or run *Clean Up Project*.
+-   **Undo on the tapes**: Ctrl+Z and Ctrl+Shift+Z, or the buttons in the header, step through the changes to the slots and the pool: moves, renames, imports, edits and deleted files. The arrow next to them opens the list of steps: click one to go straight to it. The steps last until you open another project or run *Clean Up Project*.
 -   **Device settings**: `config.txt` is kept in the project and written to the card with it.
 
 
@@ -52,7 +52,8 @@ The app opens on a hub, grouped by what you came to do:
     -   **Normalize**: Boost or lower the file's peak or RMS level to a target value.
     -   **Cutter**: Cut out unwanted sections and merge remaining pieces with a crossfade. In a sliced file, *Pick slices* cuts whole slices with a click.
     -   **Slicer / Cue**: Up to 255 slices with keyboard/MIDI auditioning. *Cut slice* takes a slice's audio out of the file. They reach the card as cue points, which the Spotykach's slice mode plays.
-    -   **Undo and redo**: Ctrl+Z and Ctrl+Shift+Z step through markers, cuts, volume and pitch edits, then back through the saved versions. The settings of Trim/Fade, EQ, Limiter and Loop are not covered yet.
+    -   **Undo and redo**: Ctrl+Z and Ctrl+Shift+Z step through markers, cuts, volume and pitch edits, then back through the saved versions. *History ▸ Actions* lists every step: click one to go straight to it. The settings of Trim/Fade, EQ, Limiter and Loop are not covered yet.
+    -   **Clean up**: *History ▸ Versions ▸ Clean up* removes a file's versions in between and keeps the original and the current one, or only the current one.
     -   **Stereo**: split stereo files into two mono files with visual feedback of the two channels.
     -   **Mangler**: a new take from random snippets of the open file, with a cue point at each snippet.
 -   **Sample Browser**:
