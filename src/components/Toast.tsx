@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, AlertTriangle, Info, X } from 'lucide-react';
 
@@ -16,10 +16,13 @@ interface ToastProps {
 }
 
 const ToastItem = ({ msg, type = 'info', onRemove, duration = 3000 }: { msg: string, type?: ToastType, onRemove: () => void, duration?: number }) => {
+    // A new function on every render of the app: it must not restart the timer.
+    const remove = useRef(onRemove);
+    useEffect(() => { remove.current = onRemove; }, [onRemove]);
     useEffect(() => {
-        const timer = setTimeout(onRemove, duration);
+        const timer = setTimeout(() => remove.current(), duration);
         return () => clearTimeout(timer);
-    }, [duration, onRemove]);
+    }, [duration]);
 
     const bgColors = {
         success: 'bg-synthux-main border-synthux-green text-green-400',
