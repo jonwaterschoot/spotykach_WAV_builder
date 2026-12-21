@@ -5,31 +5,17 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 ## Now
 
 **USB**
-- [ ] Device test round on firmware [1.4.1](https://github.com/Synthux-Academy/Spotykach/releases/tag/v1.4.1) (Nov 25, the first with `usb-transfer` on the device side too), one for both: `spotykach-transfer` 1.3.1 (the first on `usb-transfer`; pinned, local checks pass) and the `config.txt` fix. Connect, upload, download, `config.txt` over USB, then a USB build's `README.md` and `SK/project.json` in a card reader. → [device-test-plan.md, round 3](docs/usbuploader/device-test-plan.md#round-3-firmware-141-and-spotykach-transfer-131)
-  - [x] Windows 11 (Nov 25): passed, `config.txt` applied on the device after a power cycle.
-  - [ ] Linux: not run, the test laptop broke. One user reports the `dialout` fix works for them. Still open if a machine turns up: first **without** `dialout` (error names it, `UsbLinuxHelp` shows, its command and restart connect), then a first connect right after the switch (the ModemManager wait).
-  - macOS: not tested, assumed to work unless reported
+- [ ] macOS, step 36: a Mac user connects once, first click, and sends Copy diagnostics. If it connects in about 3 s with "no answer to the first HELLO … reopening the port", remove `withHelloRetry` in [usbSession.ts](src/lib/usb/usbSession.ts). Don't rename "no serial port granted…" upstream, our step pattern matches it. → [device-test-plan.md, round 4](docs/usbuploader/device-test-plan.md#i-macos-one-person-with-a-mac)
+- [ ] Linux: not run, the test laptop broke. One user reports the `dialout` fix works for them. If a machine turns up: first **without** `dialout` (the error names it, `UsbLinuxHelp` shows, its command and a restart connect), then a first connect right after the switch (the ModemManager wait). → [device-test-plan.md, G](docs/usbuploader/device-test-plan.md#g-linux)
 - [ ] Bay Mud: Edge connects, his Chrome never gets MIDI access. Next: a Chrome Guest window. → [debugging_serialnotstarting.md](docs/usbuploader/debugging_serialnotstarting.md#round-3-bay-mud-oct-28)
-- [ ] `spotykach-transfer` 1.3.2 with `usb-transfer` 1.3.0 (Dec 21), and firmware [1.4.2](https://github.com/Synthux-Academy/Spotykach/releases/tag/v1.4.2). Done on `chore/spotykach-transfer-1.3.2`. → [device-test-plan.md, round 4](docs/usbuploader/device-test-plan.md#round-4-firmware-142-and-spotykach-transfer-132)
-  - [x] Windows 11: steps 29 to 35 passed (Dec 21): connect, cable pull, push and pull, cue points, the firmware link.
-  - [x] Fixed for 1.4.2, passed on a device: a slot with a lone slice marker at 0, or a marker less than 1 ms from the end, showed as changed and was sent again on every sync. 1.4.2 doesn't list those cue points, so slot files no longer carry them. Such a slot is written once more after the update.
-- [ ] Upstream PRs to `usb-transfer`: both merged, on npm as 1.3.0 (Dec 14), in here through `spotykach-transfer` 1.3.2.
-  - [x] [#2](https://github.com/Synthux-Academy/usb-transfer/pull/2) macOS first HELLO: a ~1 s first try, then a reopen in `handshake()`. CI passes. → [debugging_mac_first_hello.md](docs/usbuploader/debugging_mac_first_hello.md#proposal-for-the-package)
-  - [x] [#3](https://github.com/Synthux-Academy/usb-transfer/pull/3) serial plug and unplug events as `onStep` lines in `connect()`. Optional. CI passes.
-  - [x] `package-lock.json` has 1.3.0, and `npm run check:wav` passes.
-  - [x] `withSerialEvents` removed from [usbSession.ts](src/lib/usb/usbSession.ts): the package logs the events now.
-  - [ ] Ask a Mac user to connect once, first click, and send Copy diagnostics. If it connects in about 3 s with "no answer to the first HELLO … reopening the port", remove `withHelloRetry` in [usbSession.ts](src/lib/usb/usbSession.ts). Don't rename "no serial port granted…" upstream, our step pattern matches it.
-  - [x] The `lib/usb-transfer` submodule in Spotykach is on 1.3.0 since firmware 1.4.2, so the Manager page has both too.
-  - [x] Not proposed: a 4-byte alignment check in `spotykach-transfer`'s `checkUploadable`. Firmware 1.4.0 and later play misaligned audio (`Card::_read_from`), and USB uploads need 1.4.0. Ours in `usbBackend.validate` is removed (Nov 25).
 - [ ] The damaged SD card from the device tests: not reproduced. → [device-test-plan.md](docs/usbuploader/device-test-plan.md)
 
 **Other**
-- [ ] Editor: undo on a phone. Undo and Redo are at the end of the zoom row.
-- [ ] From the second click-test notes (Dec 21). Done on `feat/undo-lists` (the link) and `feat/config-window`, not click-tested.
+- [ ] Click-test, in 4.8.0:
   - [ ] Editor ▸ History ▸ Versions ▸ Clean up: the dialog links to Clean Up Project, which closes the editor. With unsaved edits the link is off and says why.
-  - [x] `config.txt` window: drag an edge or the corner to resize it. Narrow, the file moves below the settings. Close and open it again, or reload: same size. Click-tested (Dec 21).
-  - [ ] Its card and USB buttons are one row each, with Done on the right.
+  - [ ] `config.txt` window: the card and USB buttons are one row each, with Done on the right.
   - [ ] Studio at 820 px wide with USB on: the Settings button is on screen. Notes shows only its icon below 1024 px.
+  - [ ] Editor on a phone: Undo and Redo are at the end of the zoom row.
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
 - [ ] Code health: one item per session, from the list below.
@@ -56,7 +42,7 @@ Details and line references: [docs/optimization-plan.md](docs/optimization-plan.
 
 ## Ideas
 
-- **Editor:** stereo tools. Auto-save in place of Save, which needs undo and history first. Where a file came from (its pack, an import, a card) in an info block, in the header or above History.
+- **Editor:** stereo tools. Auto-save in place of Save, now that undo and History are there. Where a file came from (its pack, an import, a card) in an info block, in the header or above History.
 - **Audio recording:** a count-in before a take, and the phone checks when a phone is at hand. → [recording-plan.md](docs/recording-plan.md)
 - **SD card:** import only new files. More than one project per card: ask Vlad first, and `'SK'` is hardcoded in 8 files. Project title in `config.txt`: waiting on whether the firmware accepts unknown keys. Prepare (erase) a card.
 - **Backup and projects:** a restore path, a backup reminder, cleanup as presets, remove the library → SD sync button, rename the old mirror states, recent projects and a File menu.
