@@ -58,6 +58,7 @@ import { MissingFilesResolver, type MissingAsset } from './components/MissingFil
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Rnd } from 'react-rnd';
 import { Dropdown } from './components/Dropdown';
+import { UndoList } from './components/UndoList';
 
 import { useAudioPlayer } from './contexts/AudioPlayerContext';
 import { useAudioConverter } from './utils/useAudioConverter';
@@ -70,7 +71,7 @@ import { resolveAssetPath, hashBlob } from './utils/assetUtils';
 import { hydratePreset, missingAssetCount, writeToSD, type PresetProgress } from './utils/presetLoader';
 import { collapseVersionHistoryOnSave } from './utils/versionHistory';
 import { useProjectSession } from './session/ProjectSession';
-import { useEscapeLayer } from './shell/escapeStack';
+import { useEscapeKey, useEscapeLayer } from './shell/escapeStack';
 import { useGesture, useUndoKeys } from './utils/useUndoKeys';
 import { appStorage } from './utils/storageNamespace';
 import { LIBRARY_DIR, folderHandle, libraryKey, libraryPath, matchFolderCase, walkLibrary } from './utils/libraryFolder';
@@ -131,7 +132,7 @@ function App({ onExitToHub }: AppProps) {
   // V4_PERVAK.md, Appendix C.3.
   const {
     state, setState,
-    editProject, undoProject, redoProject, undoStep, redoStep, clearUndo,
+    editProject, stepProject, projectSteps, clearUndo,
     workHandle, setWorkHandle,
     sdHandle, setSdHandle: setBackupHandle,
     projectRootHandleRef,
@@ -3455,16 +3456,25 @@ function App({ onExitToHub }: AppProps) {
     showPresetsPanel, showConfigModal, showCleanupModal, showSettings, showWorkspaceBackup, showExport,
     showExportProgress, showNews, showAboutHelp, isLogModalOpen,
   ].some(Boolean);
-  const stepProject = (back: boolean) => {
-    const step = back ? undoStep : redoStep;
+  const { past: undoSteps, future: redoSteps } = projectSteps;
+  const undoStep = undoSteps.at(-1);
+  const redoStep = redoSteps[0];
+  /** That many steps back (negative) or on: one by a key or a button, more from the list. */
+  const goSteps = (count: number) => {
+    const back = count < 0;
+    const steps = back ? undoSteps.slice(count).reverse() : redoSteps.slice(0, count);
+    const step = steps.at(-1);
     if (!step || tapesCovered) return;
-    if (back) undoProject(); else redoProject();
+    stepProject(count);
     // With one tape on screen, go to the one that changes.
     const slot = step.slots.find(s => back ? s.before : s.after) ?? step.slots[0];
     if (viewMode === 'single' && slot && !step.slots.some(s => s.color === currentTapeColor)) setCurrentTapeColor(slot.color);
-    showToast(`${back ? 'Undone' : 'Redone'}: ${step.label}`, 'info', 'undo');
+    showToast(`${back ? 'Undone' : 'Redone'}: ${steps.length === 1 ? step.label : `${steps.length} steps`}`, 'info', 'undo');
   };
-  useUndoKeys(() => stepProject(true), () => stepProject(false), !tapesCovered);
+  useUndoKeys(() => goSteps(-1), () => goSteps(1), !tapesCovered);
+  const [showUndoList, setShowUndoList] = useState(false);
+  useEscapeKey(() => setShowUndoList(false), showUndoList && !tapesCovered);
+  const savedTag = (id: number) => (id === projectSteps.saved ? 'saved' : undefined);
 
   // Helper for IDs (Safe for non-secure contexts like local network dev)
   const generateId = () => {
@@ -5437,9 +5447,9 @@ function App({ onExitToHub }: AppProps) {
                 <div className="h-5 w-px bg-gray-800 mx-0.5" />
 
                 {/* Undo and redo of the slots and the pool */}
-                <div className="flex items-center">
+                <div className="relative flex items-center">
                   <button
-                    onClick={() => stepProject(true)}
+                    onClick={() => goSteps(-1)}
                     disabled={!undoStep}
                     aria-label="Undo on the tapes"
                     title={undoStep ? `Undo: ${undoStep.label} (Ctrl+Z)` : 'Nothing to undo on the tapes'}
@@ -5448,7 +5458,7 @@ function App({ onExitToHub }: AppProps) {
                     <Undo2 size={15} />
                   </button>
                   <button
-                    onClick={() => stepProject(false)}
+                    onClick={() => goSteps(1)}
                     disabled={!redoStep}
                     aria-label="Redo on the tapes"
                     title={redoStep ? `Redo: ${redoStep.label} (Ctrl+Shift+Z)` : 'Nothing to redo on the tapes'}
@@ -5456,6 +5466,35 @@ function App({ onExitToHub }: AppProps) {
                   >
                     <Redo2 size={15} />
                   </button>
+                  <button
+                    onClick={() => setShowUndoList(open => !open)}
+                    aria-expanded={showUndoList}
+                    aria-label="List of steps on the tapes"
+                    title="All steps to undo and redo"
+                    className={`py-2 px-0.5 rounded-md hover:text-white hover:bg-white/5 transition-colors ${showUndoList ? 'text-white bg-white/10' : 'text-gray-400'}`}
+                  >
+                    <ChevronDown size={11} className={showUndoList ? 'rotate-180' : ''} />
+                  </button>
+                  {/* Stays open and lets the slots shine through, to see what each step did. */}
+                  {showUndoList && (
+                    <div role="region" aria-label="Steps on the tapes"
+                      className="absolute right-0 top-full mt-3 z-40 w-72 max-h-[60vh] flex flex-col rounded-xl border border-white/15 bg-black/65 shadow-2xl">
+                      <div className="flex items-center justify-between pl-3.5 pr-2 py-1.5 border-b border-white/10">
+                        <h3 className="text-[11px] font-bold uppercase tracking-wider text-gray-300">Steps</h3>
+                        <button onClick={() => setShowUndoList(false)} aria-label="Close the list of steps" className="p-1 rounded-md text-gray-400 hover:text-white hover:bg-white/10 transition-colors">
+                          <X size={14} />
+                        </button>
+                      </div>
+                      <div className="min-h-0 overflow-y-auto custom-scrollbar p-1.5">
+                        <UndoList
+                          undo={undoSteps.map(s => ({ label: s.label, tag: savedTag(s.id) })).reverse()}
+                          redo={redoSteps.map(s => ({ label: s.label, tag: savedTag(s.id) }))}
+                          start={{ label: 'Before these steps', tag: savedTag(projectSteps.base) }}
+                          onGo={goSteps}
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Save */}

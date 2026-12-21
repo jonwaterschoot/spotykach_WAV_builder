@@ -154,7 +154,9 @@ function describe({ slots, files, config }: Change, projectFiles: AppState['file
     if (changes.length > 1) return `Change ${count(changes.length)}`;
     const { before, after } = change as Required<FileChange>;
     if (before.currentVersionId !== after.currentVersionId) return `Edit ${after.name}`;
-    return before.name !== after.name ? `Rename ${before.name} to ${after.name}` : `Delete a version of ${after.name}`;
+    if (before.name !== after.name) return `Rename ${before.name} to ${after.name}`;
+    const lost = missingFrom(before, after).length;
+    return `Delete ${lost > 1 ? `${lost} versions` : 'a version'} of ${after.name}`;
 }
 
 /** The user's change to the tapes or the pool: a step to undo. */
@@ -219,6 +221,12 @@ function applied(app: AppState, step: ProjectStep, to: Side): { app: AppState; s
     }
     const projectConfig = step.config && sameConfig(app.projectConfig, step.config[from]) ? step.config[to] : app.projectConfig;
     return { app: { ...app, files, tapes, projectConfig }, step: { ...step, files: left } };
+}
+
+/** Several steps at once, for the list: back when `steps` is negative, on when it is positive. */
+export function projectStepped(h: ProjectHistory, steps: number): ProjectHistory {
+    for (let i = 0; i < Math.abs(steps); i++) h = steps < 0 ? projectUndone(h) : projectRedone(h);
+    return h;
 }
 
 export function projectUndone(h: ProjectHistory): ProjectHistory {

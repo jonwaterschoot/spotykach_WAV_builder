@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { AppState } from '../types';
 import { getInitialState } from '../utils/initialState';
-import { isUnsaved, newProjectHistory, projectEdited, projectRedone, projectSaved, projectUndone, withoutSteps, type ProjectStep } from '../utils/projectHistory';
+import { isUnsaved, newProjectHistory, projectEdited, projectSaved, projectStepped, withoutSteps, type ProjectHistory } from '../utils/projectHistory';
 import { getDirectoryHandle } from '../utils/storageUtils';
 import { logger } from '../utils/logger';
 import { appStorage } from '../utils/storageNamespace';
@@ -36,11 +36,10 @@ export interface ProjectSession {
    * with the same `group` are one step. In memory only.
    */
   editProject: (update: (prev: AppState) => AppState, group?: string) => void;
-  undoProject: () => void;
-  redoProject: () => void;
-  /** What undo and redo would do next. */
-  undoStep: ProjectStep | undefined;
-  redoStep: ProjectStep | undefined;
+  /** That many steps back (negative) or on. */
+  stepProject: (steps: number) => void;
+  /** What undo and redo can do. */
+  projectSteps: Omit<ProjectHistory, 'app'>;
   /** For when the steps can't be taken back any more: Cleanup removes the audio from disk. */
   clearUndo: () => void;
 
@@ -144,8 +143,7 @@ export function useProjectSession(): ProjectSession {
     setHistory(h => ({ ...h, app: update(h.app) })), []);
   const editProject = useCallback((update: (prev: AppState) => AppState, group?: string) =>
     setHistory(h => projectEdited(h, update(h.app), group)), []);
-  const undoProject = useCallback(() => setHistory(projectUndone), []);
-  const redoProject = useCallback(() => setHistory(projectRedone), []);
+  const stepProject = useCallback((steps: number) => setHistory(h => projectStepped(h, steps)), []);
   const clearUndo = useCallback(() => setHistory(withoutSteps), []);
   const markSaved = useCallback(() => setHistory(projectSaved), []);
 
@@ -277,10 +275,8 @@ export function useProjectSession(): ProjectSession {
     state,
     setState,
     editProject,
-    undoProject,
-    redoProject,
-    undoStep: history.past.at(-1),
-    redoStep: history.future[0],
+    stepProject,
+    projectSteps: history,
     clearUndo,
     workHandle,
     setWorkHandle,
