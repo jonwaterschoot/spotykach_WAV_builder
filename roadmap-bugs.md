@@ -38,6 +38,17 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
   - [ ] Cutter ▸ Pick slices: click slices to cut them, click again to keep them, then Preview and Apply.
   - [ ] Type in a marker's time field with Delete and Backspace: only the text changes. Outside a field, Delete removes the marker under the mouse, or the start marker of the selected slice.
   - [ ] A cut in the Cutter with the default crossfade: the slices behind it start on the hit. They were 10 ms late.
+- [ ] Editor: undo and redo. Done on `feat/editor-undo`, not click-tested.
+  - [ ] Drag two markers, then Ctrl+Z twice: each press takes back one whole drag. Ctrl+Shift+Z or Ctrl+Y puts them back, and so do the buttons above the wave.
+  - [ ] Cut slice, then Ctrl+Z: the audio and all markers are back. Both versions stay in History.
+  - [ ] Draw cuts in the Cutter, Apply, then Ctrl+Z: the Cutter opens with the cuts still drawn, to change and apply again. The next Ctrl+Z takes back the last cut.
+  - [ ] The same for Automation and Pitch. Discard can be undone too.
+  - [ ] Move a marker, Save to File, then Ctrl+Z: the marker moves back, and the file is on the version before the save.
+  - [ ] Type in a marker's time field: Ctrl+Z there only changes the text.
+  - [ ] Hold Ctrl+Z: it stops at the last unsaved edit and doesn't run on through the versions.
+  - [ ] Change the EQ and press Ctrl+Z: a message says undo doesn't cover it. Same for Trim/Fade, Limiter and Loop.
+  - [ ] Edit a slice from the Mangler's sequencer: Ctrl+Z works in the editor only. After closing it, in the sequencer again.
+  - [ ] On a phone: Undo and Redo are at the end of the zoom row.
 - [x] `config.txt`: Record right away (`rec_nw_a`/`rec_nw_b`) tested on a device, passed (Dec 15).
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
