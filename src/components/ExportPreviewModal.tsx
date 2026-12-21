@@ -297,6 +297,14 @@ const PRESET_META: Record<QuickPreset, PresetMeta> = {
     },
 };
 
+/** Leaves `config.txt` or the notes alone. Lit when that is what happens. */
+const SkipButton: React.FC<{ active: boolean; title: string; onClick: () => void }> = ({ active, title, onClick }) => (
+    <button onClick={onClick} title={title} aria-pressed={active}
+        className={['px-1.5 py-0.5 rounded text-[10px] font-bold transition-all', active ? 'bg-gray-700 text-white' : 'text-gray-500 hover:text-gray-200 hover:bg-white/10'].join(' ')}>
+        Skip
+    </button>
+);
+
 const COMPACT_KEY = 'exportPreview.compact';
 
 const ACTIVE_ACCENT: Record<'indigo' | 'orange' | 'gray', string> = {
@@ -759,7 +767,14 @@ export const ExportPreviewModal: React.FC<ExportPreviewModalProps> = ({
 
     const configActionPending = configDecision !== 'skip';
     const notesActionPending = notesDecision === 'push_to_sk';
-    const actionCount = rows.filter(r => r.primary !== 'skip' || r.toPool).length + (configActionPending ? 1 : 0) + (notesActionPending ? 1 : 0);
+    // Any write to the card is a build, and every build writes README.md and
+    // SK/project.json: skipping them only holds while nothing else goes to the card.
+    const notesForced = configDecision === 'push_to_sk' || rows.some(r => r.primary === 'push_to_sk' || r.primary === 'delete_sk');
+    const notesWritten = !!diff.notes && diff.notes.status !== 'MATCH' && (notesActionPending || notesForced);
+    const actionCount = rows.filter(r => r.primary !== 'skip' || r.toPool).length + (configActionPending ? 1 : 0) + (notesWritten ? 1 : 0);
+
+    const decideConfig = (decision: SKPrimaryDecision) => { setIsCustomOverride(false); setConfigDecision(decision); };
+    const decideNotes = (decision: SKPrimaryDecision) => { setIsCustomOverride(false); setNotesDecision(decision); };
 
     // Push/push counts for Simple view summary
     const pushCount = rows.filter(r => r.primary === 'push_to_sk').length;
@@ -1304,7 +1319,7 @@ export const ExportPreviewModal: React.FC<ExportPreviewModalProps> = ({
                                                 <ArrowLeft size={9} /> into project
                                             </button>
                                         )}
-                                        {configDecision === 'skip' && <span className="italic">skipped</span>}
+                                        <SkipButton active={configDecision === 'skip'} title="Leave the settings on both sides as they are" onClick={() => decideConfig('skip')} />
                                     </>
                                 )}
                             </div>
@@ -1320,10 +1335,17 @@ export const ExportPreviewModal: React.FC<ExportPreviewModalProps> = ({
                                 ) : (
                                     <>
                                         <span className="text-orange-400">{diff.notes!.status === 'LOCAL_ONLY' ? 'not on the card yet' : 'notes differ'}</span>
-                                        <button onClick={() => { setIsCustomOverride(false); setNotesDecision(prev => prev === 'push_to_sk' ? 'skip' : 'push_to_sk'); }}
-                                            className={['flex items-center gap-1 px-1.5 py-0.5 rounded transition-all font-bold', notesDecision === 'push_to_sk' ? 'bg-indigo-600 text-white' : 'text-gray-500 hover:text-gray-200 hover:bg-white/10'].join(' ')}>
-                                            <ArrowRight size={9} /> {notesDecision === 'push_to_sk' ? 'will be written' : 'skipped'}
-                                        </button>
+                                        {notesForced ? (
+                                            <span className="flex items-center gap-1 text-indigo-300 font-bold"><ArrowRight size={9} /> written with this build</span>
+                                        ) : (
+                                            <>
+                                                <button onClick={() => decideNotes(notesDecision === 'push_to_sk' ? 'skip' : 'push_to_sk')}
+                                                    className={['flex items-center gap-1 px-1.5 py-0.5 rounded transition-all font-bold', notesDecision === 'push_to_sk' ? 'bg-indigo-600 text-white' : 'text-gray-500 hover:text-gray-200 hover:bg-white/10'].join(' ')}>
+                                                    <ArrowRight size={9} /> to card
+                                                </button>
+                                                <SkipButton active={notesDecision !== 'push_to_sk'} title="Leave the card's README.md and project.json as they are" onClick={() => decideNotes('skip')} />
+                                            </>
+                                        )}
                                     </>
                                 )}
                             </div>
@@ -1578,14 +1600,18 @@ export const ExportPreviewModal: React.FC<ExportPreviewModalProps> = ({
                                         ) : (
                                             <div className="flex items-center gap-0.5">
                                                 <button onClick={() => { setIsCustomOverride(false); setConfigDecision(prev => prev === 'push_to_sk' ? 'skip' : 'push_to_sk'); }}
+                                                    title="Write the project's settings to the card"
                                                     className={['p-1.5 rounded transition-all', configDecision === 'push_to_sk' ? 'bg-indigo-600 text-white shadow-sm scale-110' : 'text-gray-500 hover:text-gray-200 hover:bg-white/10'].join(' ')}>
                                                     <ArrowRight size={12} />
                                                 </button>
                                                 <span className="text-gray-700 text-[10px] mx-0.5 select-none">|</span>
                                                 <button onClick={() => { setIsCustomOverride(false); setConfigDecision(prev => prev === 'pull_to_slot' ? 'skip' : 'pull_to_slot'); }}
+                                                    title="Take the card's settings into the project"
                                                     className={['p-1.5 rounded transition-all', configDecision === 'pull_to_slot' ? 'bg-teal-600 text-white shadow-sm scale-110' : 'text-gray-500 hover:text-gray-200 hover:bg-white/10'].join(' ')}>
                                                     <ArrowLeft size={12} />
                                                 </button>
+                                                <span className="text-gray-700 text-[10px] mx-0.5 select-none">|</span>
+                                                <SkipButton active={configDecision === 'skip'} title="Leave the settings on both sides as they are" onClick={() => decideConfig('skip')} />
                                             </div>
                                         )}
                                     </div>
@@ -1625,12 +1651,18 @@ export const ExportPreviewModal: React.FC<ExportPreviewModalProps> = ({
                                     <div className="flex flex-col items-center justify-center gap-1 p-2 border-r border-white/5">
                                         {diff.notes.status === 'MATCH' ? (
                                             <span className="text-[9px] text-green-500 font-bold flex items-center gap-1"><Check size={9} /> In sync</span>
+                                        ) : notesForced ? (
+                                            <span className="text-[9px] text-indigo-300 font-bold flex items-center gap-1"><ArrowRight size={9} /> With this build</span>
                                         ) : (
-                                            <button onClick={() => { setIsCustomOverride(false); setNotesDecision(prev => prev === 'push_to_sk' ? 'skip' : 'push_to_sk'); }}
-                                                title="Write the project's notes to the card"
-                                                className={['p-1.5 rounded transition-all', notesDecision === 'push_to_sk' ? 'bg-indigo-600 text-white shadow-sm scale-110' : 'text-gray-500 hover:text-gray-200 hover:bg-white/10'].join(' ')}>
-                                                <ArrowRight size={12} />
-                                            </button>
+                                            <div className="flex items-center gap-0.5">
+                                                <button onClick={() => decideNotes(notesDecision === 'push_to_sk' ? 'skip' : 'push_to_sk')}
+                                                    title="Write the project's notes to the card"
+                                                    className={['p-1.5 rounded transition-all', notesDecision === 'push_to_sk' ? 'bg-indigo-600 text-white shadow-sm scale-110' : 'text-gray-500 hover:text-gray-200 hover:bg-white/10'].join(' ')}>
+                                                    <ArrowRight size={12} />
+                                                </button>
+                                                <span className="text-gray-700 text-[10px] mx-0.5 select-none">|</span>
+                                                <SkipButton active={notesDecision !== 'push_to_sk'} title="Leave the card's README.md and project.json as they are" onClick={() => decideNotes('skip')} />
+                                            </div>
                                         )}
                                     </div>
                                     <div className="p-3 flex items-center min-w-0">
