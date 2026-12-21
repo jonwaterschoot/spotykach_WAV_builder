@@ -7,7 +7,8 @@ import { Rnd } from 'react-rnd';
 import { audioProcessor } from '../lib/audio/audioProcessor';
 import { encodeWAV } from '../lib/audio/wavEncoder';
 import { cutLayout, cutSlicePoints, type Span } from '../lib/audio/cuts';
-import { arrived, newTrail, nextStop, previousStop, redone, undone, wentBack, wentForward } from '../utils/history';
+import { arrived, newHistory, newTrail, stepsBack, stepsForward, type Step } from '../utils/history';
+import { changedEdit, describeEdit, editsInFile, EDIT_TOOL, isEditStep, NONE, type ToolEditKey, type ToolEdits } from '../utils/toolEdits';
 import { useUndoable } from '../utils/useUndoable';
 import { useGesture, useUndoKeys } from '../utils/useUndoKeys';
 import { LoopPlayer } from '../lib/audio/loopPlayer';
@@ -17,11 +18,11 @@ import { v4 as uuidv4 } from 'uuid';
 import { useAudioPlayer } from '../contexts/AudioPlayerContext';
 import { TapeIcon } from './TapeIcon';
 import { ConfirmModal } from './ConfirmModal';
+import { UndoList } from './UndoList';
 import { AutomationOverlay } from './AutomationOverlay';
 import type { AutomationPoint } from './AutomationOverlay';
 import { PlayheadRuler } from './PlayheadRuler';
 import CutterOverlay from './CutterOverlay';
-import type { CutRegion } from './CutterOverlay';
 import SlicerOverlay, { type CueView } from './SlicerOverlay';
 import PitchOverlay from './PitchOverlay';
 import type { PitchRegion } from './PitchOverlay';
@@ -798,36 +799,6 @@ export const TAPE_COMMIT_LABELS: CommitLabels = {
 const WAVE_HEIGHT_KEY = 'waveformEditor.waveHeight';
 const CUE_VIEW_KEY = 'waveformEditor.cueView';
 
-/** The unsaved work undo covers. The other tools' settings (Trim/Fade, EQ, Limiter, Loop) are not in here yet. */
-interface ToolEdits {
-    slicePoints: number[];
-    tempo: number | null;
-    cutRegions: CutRegion[];
-    /** Seconds. */
-    cutCrossfade: number;
-    automationPoints: AutomationPoint[];
-    smooth: boolean;
-    pitchRegions: PitchRegion[];
-}
-type ToolEditKey = keyof ToolEdits;
-/** The tool that shows each edit, to open when undo changes it. */
-const EDIT_TOOL = {
-    slicePoints: 'slicer',
-    tempo: 'slicer',
-    cutRegions: 'cutter',
-    cutCrossfade: 'cutter',
-    automationPoints: 'automation',
-    smooth: 'automation',
-    pitchRegions: 'pitch',
-} as const satisfies Record<ToolEditKey, string>;
-/** One empty list for all: `useUndoable`'s `rewrite` finds the steps with the same value by identity. */
-const NONE: never[] = [];
-const NOT_A_STEP = new Set(['selected', 'detectedNote', 'detectedFreq', 'confidence']);
-const editText = (value: unknown) => JSON.stringify(value, (key, v) => (NOT_A_STEP.has(key) ? undefined : v));
-/** The first edit that differs, apart from selections and detected notes. */
-const changedEdit = (a: ToolEdits, b: ToolEdits) =>
-    (Object.keys(EDIT_TOOL) as ToolEditKey[]).find(key => a[key] !== b[key] && editText(a[key]) !== editText(b[key]));
-const isEditStep = (a: ToolEdits, b: ToolEdits) => changedEdit(a, b) !== undefined;
 /** Automation as the tool opens: no change in volume. */
 const flatAutomation = (duration: number): AutomationPoint[] => [
     { id: 'start', time: 0, value: 1, selected: false },
@@ -1398,6 +1369,11 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
 
     const [selectedVersionIds, setSelectedVersionIds] = useState<Set<string>>(new Set());
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+    const [historyTab, setHistoryTab] = useState<'versions' | 'actions'>('versions');
+    const [showCleanVersions, setShowCleanVersions] = useState(false);
+    const [keepOriginal, setKeepOriginal] = useState(true);
+    /** `versions[0]` is the original (utils/versionHistory.ts). */
+    const versionsToClean = (withOriginal: boolean) => versions.filter((v, i) => v.id !== activeVersionId && !(withOriginal && i === 0));
     const [showMoveConfirm, setShowMoveConfirm] = useState(false);
     // "Save copy to pool" with an unapplied trim/fade: the copy can carry it or not,
     // and the file on screen is not touched either way.
@@ -1675,7 +1651,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         if (trail.restore?.id === loadedVersionId) {
             edits.restore(trail.restore.history);
         } else {
-            edits.reset(e => ({ ...e, slicePoints: metaSlices, tempo: metaTempo, cutRegions: NONE, automationPoints: NONE, pitchRegions: NONE }));
+            edits.reset(e => editsInFile(e, metaSlices, metaTempo));
         }
     }, [activeVersionId, loadedVersionId, currentBlob, internalMetadata, metadata?.slicePoints, metadata?.tempo]);
 
@@ -3733,63 +3709,69 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
      * past an Apply brings the edits back as they were just before it, unsaved, so the
      * next undo carries on from there. See Trail in utils/history.ts.
      */
-    const canOpenVersion = (id: string) => versions.some(v => v.id === id && v.blob);
     const isViewingOther = loadedVersionId !== activeVersionId;
-    const undoStop = onAssignVersion && !isViewingOther ? previousStop(trail, canOpenVersion) : undefined;
-    const nextVersion = onAssignVersion && !isViewingOther ? nextStop(trail, edits.value, canOpenVersion, isEditStep) : undefined;
-    // A version that was picked, not saved from these edits: only when nothing is unsaved.
-    const redoStop = nextVersion?.from === undefined && isDirty ? undefined : nextVersion;
+    const { undoSteps, redoSteps } = useMemo(() => {
+        const canOpen = (id: string) => !!onAssignVersion && !isViewingOther && versions.some(v => v.id === id && v.blob);
+        const here = { trail, history: edits.history };
+        return { undoSteps: stepsBack(here, canOpen), redoSteps: stepsForward(here, canOpen, isEditStep, !isDirty) };
+    }, [trail, edits.history, versions, isViewingOther, isDirty, onAssignVersion]);
     // With a Mangler take loaded, undo is the Mangler panel's.
-    const canUndo = !mangleTake && (edits.canUndo || isViewingOther || undoStop !== undefined);
-    const canRedo = !mangleTake && (edits.canRedo || redoStop !== undefined);
+    const canUndo = !mangleTake && (undoSteps.length > 0 || isViewingOther);
+    const canRedo = !mangleTake && redoSteps.length > 0;
+    const versionName = (id: string) => versions.find(v => v.id === id)?.description || 'Edited Version';
+
+    const actionItem = ({ edit, version }: Step<ToolEdits>) => version
+        ? { label: version.saved ? versionName(version.id) : `Go to "${versionName(version.id)}"`, tag: 'version' }
+        : { label: edit ? describeEdit(edit.before, edit.after) : '' };
 
     /** A tool with unsaved settings undo doesn't cover. A step past them would seem to do nothing, or drop them. */
     const uncoveredTool = (): ToolId => isEqDirty ? 'eq' : isLimiterDirty ? 'limiter'
         : listUnappliedTools().some(({ tool }) => tool === 'loop') ? 'loop' : isTrimDirty ? 'trim' : null;
 
-    const stepHistory = (back: boolean) => {
-        const inDialog = showUnsavedWarning || pendingTool !== undefined || unappliedPrompt !== null || showDeleteConfirm || showMoveConfirm || showPoolCopyPrompt;
+    /** That many steps back (negative) or on: one by a key or a button, more from the list of actions. */
+    const goSteps = (count: number) => {
+        const inDialog = showUnsavedWarning || pendingTool !== undefined || unappliedPrompt !== null || showDeleteConfirm || showMoveConfirm || showPoolCopyPrompt || showCleanVersions;
         if (mangleTake || inDialog || isProcessing || !originalBuffer) return;
 
-        const hasEdit = back ? edits.canUndo : edits.canRedo;
+        const back = count < 0;
+        const steps = back ? undoSteps.slice(0, -count) : redoSteps.slice(0, count);
+        const leavesVersion = !steps.length || steps.some(s => s.version);
         const uncovered = uncoveredTool();
-        if (uncovered && (uncovered === activeTool || !hasEdit)) {
+        if (uncovered && (uncovered === activeTool || leavesVersion)) {
             showToast(`Undo doesn't cover ${TOOL_LABELS[uncovered]} settings. Use Reset Tool.`, "warning");
             return;
         }
+        if (!steps.length) {
+            const active = versions.find(v => v.id === activeVersionId);
+            if (back && isViewingOther && active?.blob) showVersion(active);
+            return;
+        }
 
-        if (hasEdit) {
-            const { present } = (back ? undone : redone)(edits.history);
-            const changed = changedEdit(edits.value, present);
+        const { trail: nextTrail, history } = steps[steps.length - 1].to;
+        const id = nextTrail.now.id;
+        let changed: ToolEditKey | undefined;
+        if (id === trail.now.id) {
+            // Without a history: as the file holds them.
+            const next = history ?? newHistory(editsInFile(edits.value, initialSlicePoints, initialTempo));
+            changed = changedEdit(edits.value, next.present);
             // The region's bounds jump: not a reason to clear the note that belongs to it.
-            prevPitchRegionsRef.current = present.pitchRegions;
-            if (back) edits.undo(); else edits.redo();
-            if (changed && EDIT_TOOL[changed] !== activeTool) executeToolSwitch(EDIT_TOOL[changed]);
+            prevPitchRegionsRef.current = next.present.pitchRegions;
+            setTrail(nextTrail);
+            edits.restore(next);
             if (isPreviewLoadedRef.current && currentBlob) {
                 setIsPlaying(false);
                 clearPreviewFlags();
                 void loadSourceBlob(currentBlob);
             }
-            return;
+        } else {
+            setTrail({ ...nextTrail, restore: history ? { id, history } : null });
+            onAssignVersion?.(id, true);
+            changed = history?.past.length ? changedEdit(history.past[0], history.present) : undefined;
+            showToast(back ? `Back to "${versionName(id)}". Redo brings "${versionName(activeVersionId)}" back.` : `Forward to "${versionName(id)}"`, "success");
         }
-
-        const versionName = (id: string) => versions.find(v => v.id === id)?.description || 'Edited Version';
-        if (back && isViewingOther) {
-            const active = versions.find(v => v.id === activeVersionId);
-            if (active?.blob) showVersion(active);
-            return;
-        }
-        const stop = back ? undoStop : redoStop;
-        if (!stop || !onAssignVersion) return;
-        const next = back ? wentBack(trail, edits.history, canOpenVersion) : wentForward(trail, edits.history);
-        setTrail(next);
-        onAssignVersion(stop.id, true);
-        const pending = next.restore?.history;
-        const changed = pending?.past.length ? changedEdit(pending.past[0], pending.present) : undefined;
         if (changed && EDIT_TOOL[changed] !== activeTool) executeToolSwitch(EDIT_TOOL[changed]);
-        showToast(back ? `Back to "${versionName(stop.id)}". Redo brings "${versionName(activeVersionId)}" back.` : `Forward to "${versionName(stop.id)}"`, "success");
     };
-    useUndoKeys(() => stepHistory(true), () => stepHistory(false), !isCovered);
+    useUndoKeys(() => goSteps(-1), () => goSteps(1), !isCovered);
 
     // Preview Logic
     const togglePreview = (v: AudioVersion, e: React.MouseEvent) => {
@@ -3910,11 +3892,11 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     /** Beside the shortcuts, or on a phone at the end of the zoom row, which has the room. */
     const undoButtons = (
         <div className="flex items-center shrink-0">
-            <button type="button" onClick={() => stepHistory(true)} disabled={!canUndo} title="Undo (Ctrl+Z)" aria-label="Undo"
+            <button type="button" onClick={() => goSteps(-1)} disabled={!canUndo} title="Undo (Ctrl+Z)" aria-label="Undo"
                 className="p-1 rounded text-gray-400 hover:text-white hover:bg-gray-800 transition-colors disabled:opacity-30 disabled:pointer-events-none">
                 <Undo2 size={14} />
             </button>
-            <button type="button" onClick={() => stepHistory(false)} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"
+            <button type="button" onClick={() => goSteps(1)} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"
                 className="p-1 rounded text-gray-400 hover:text-white hover:bg-gray-800 transition-colors disabled:opacity-30 disabled:pointer-events-none">
                 <Redo2 size={14} />
             </button>
@@ -4134,6 +4116,41 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                     isDestructive={true}
                 />
 
+                <ConfirmModal
+                    isOpen={showCleanVersions}
+                    onClose={() => setShowCleanVersions(false)}
+                    onConfirm={() => {
+                        const gone = versionsToClean(keepOriginal);
+                        gone.forEach(v => onDeleteVersion?.(v.id));
+                        setSelectedVersionIds(new Set());
+                        setShowCleanVersions(false);
+                        showToast(`Removed ${gone.length} version${gone.length === 1 ? '' : 's'}`, "success");
+                    }}
+                    title="Clean up versions?"
+                    message={<>
+                        <div role="radiogroup" aria-label="Versions to keep" className="space-y-2">
+                            {([[true, 'Keep the original and the current version'], [false, 'Keep only the current version']] as const)
+                                .filter(([original]) => original || versions[0]?.id !== activeVersionId)
+                                .map(([original, label]) => (
+                                    <label key={label} className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${keepOriginal === original ? 'border-synthux-blue/60 bg-synthux-blue/10' : 'border-gray-800 hover:border-gray-600'}`}>
+                                        <input type="radio" name="keep-versions" checked={keepOriginal === original} onChange={() => setKeepOriginal(original)} className="mt-1 accent-synthux-blue" />
+                                        <span>
+                                            <span className="block text-sm font-bold text-white">{label}</span>
+                                            <span className="block text-xs text-gray-400">
+                                                Removes {versionsToClean(original).length} of {versions.length}{original ? '' : ', the original too'}
+                                            </span>
+                                        </span>
+                                    </label>
+                                ))}
+                        </div>
+                        <p className="text-sm text-gray-400">
+                            Current: "{versionName(activeVersionId)}". Undo in the editor can't go back to a removed version.
+                        </p>
+                    </>}
+                    confirmLabel={`Remove ${versionsToClean(keepOriginal).length}`}
+                    isDestructive={true}
+                />
+
                 {/* Batch Move Confirmation */}
                 <ConfirmModal
                     isOpen={showMoveConfirm}
@@ -4238,12 +4255,29 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                 </button>
                                 {isHistoryExpanded && <h4 className="text-sm font-bold text-gray-400 uppercase tracking-widest whitespace-nowrap">History</h4>}
                             </div>
-                            {/* Cleanup used to live here. A project-wide destructive
-                                action inside one file's history panel was the wrong
-                                home for it; it is its own entry under Project ▸
-                                Advanced now. Phase 6, step 5. */}
+                            {/* Only this file's versions. The cleanup of the whole project is
+                                under Project ▸ Advanced. */}
+                            {isHistoryExpanded && historyTab === 'versions' && onDeleteVersion && (
+                                <button
+                                    onClick={() => { setKeepOriginal(true); setShowCleanVersions(true); }}
+                                    disabled={isViewingOther || !versionsToClean(true).length}
+                                    className="text-[10px] font-bold uppercase tracking-wider text-gray-400 hover:text-white px-2 py-1 rounded border border-gray-700 hover:border-gray-500 transition-colors disabled:opacity-40 disabled:pointer-events-none"
+                                >
+                                    Clean up
+                                </button>
+                            )}
                         </div>
-                        {isHistoryExpanded && selectedVersionIds.size > 0 && (
+                        {isHistoryExpanded && (
+                            <div role="tablist" aria-label="History" className="grid grid-cols-2 gap-0.5 p-0.5 w-full rounded-md bg-black/40 border border-gray-800">
+                                {([['versions', 'Versions', "Everything saved in this file"], ['actions', 'Actions', 'Every step of undo and redo']] as const).map(([id, label, title]) => (
+                                    <button key={id} role="tab" aria-selected={historyTab === id} title={title} onClick={() => setHistoryTab(id)}
+                                        className={`py-1 rounded text-[11px] font-bold transition-colors ${historyTab === id ? 'bg-gray-700 text-white' : 'text-gray-500 hover:text-white'}`}>
+                                        {label}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                        {isHistoryExpanded && historyTab === 'versions' && selectedVersionIds.size > 0 && (
                             <div className="flex gap-1">
                                 {onMoveVersionToPool && (
                                     <button
@@ -4267,7 +4301,13 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                     {/* Absolutely filled, so a long history scrolls instead of stretching the modal */}
                     <div className="flex-1 min-h-0 relative w-full">
                     <div className={`absolute inset-0 overflow-y-auto p-2 space-y-2 history-scroll w-full ${!isHistoryExpanded && 'flex flex-col items-center'}`}>
-                        {[...versions].sort((a,b) => b.timestamp - a.timestamp).map((v) => {
+                        {isHistoryExpanded && historyTab === 'actions' ? (mangleTake ? (
+                            <p className="p-2 text-xs text-gray-500">The Mangler panel has its own undo while a take is loaded.</p>
+                        ) : (<>
+                            <UndoList undo={undoSteps.map(actionItem)} redo={redoSteps.map(actionItem)}
+                                start={{ label: isViewingOther ? `Opened "${versionName(loadedVersionId)}"` : 'Before these actions' }} onGo={goSteps} />
+                            <p className="px-2.5 pt-1 text-[11px] leading-snug text-gray-500">Trim/Fade, EQ, Limiter and Loop are listed once applied.</p>
+                        </>)) : [...versions].sort((a,b) => b.timestamp - a.timestamp).map((v) => {
                             const isActive = v.id === loadedVersionId;
                             const isSelected = selectedVersionIds.has(v.id);
 

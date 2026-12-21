@@ -91,7 +91,7 @@ export const previousStop = <T>(t: Trail<T>, exists: (id: string) => boolean): S
     t.past.filter(s => s.id !== t.now.id && exists(s.id)).at(-1);
 
 /** Back to `previousStop`, leaving the current version with `history`. */
-export function wentBack<T>(t: Trail<T>, history: History<T>, exists: (id: string) => boolean): Trail<T> {
+export function wentBack<T>(t: Trail<T>, history: History<T> | undefined, exists: (id: string) => boolean): Trail<T> {
     const target = previousStop(t, exists);
     if (!target) return t;
     const { history: left, ...now } = target;
@@ -108,14 +108,14 @@ export function wentBack<T>(t: Trail<T>, history: History<T>, exists: (id: strin
  * The version redo goes on to: the one made from the current version, as long as the
  * edits are again what it was saved from. After any other edit there is nothing to redo.
  */
-export function nextStop<T>(t: Trail<T>, present: T, exists: (id: string) => boolean, isStep: (before: T, after: T) => boolean): Stop<T> | undefined {
+export function nextStop<T>(t: Trail<T>, present: T | undefined, exists: (id: string) => boolean, isStep: (before: T, after: T) => boolean): Stop<T> | undefined {
     const next = t.future[0];
     if (!next || !exists(next.id)) return undefined;
-    return next.from === undefined || !isStep(next.from, present) ? next : undefined;
+    return next.from === undefined || (present !== undefined && !isStep(next.from, present)) ? next : undefined;
 }
 
 /** On to `nextStop`, leaving the current version with `history`. */
-export function wentForward<T>(t: Trail<T>, history: History<T>): Trail<T> {
+export function wentForward<T>(t: Trail<T>, history: History<T> | undefined): Trail<T> {
     const [target, ...future] = t.future;
     if (!target) return t;
     const { history: left, ...now } = target;
@@ -126,4 +126,55 @@ export function wentForward<T>(t: Trail<T>, history: History<T>): Trail<T> {
         saving: null,
         restore: left ? { id: target.id, history: left } : null,
     };
+}
+
+/** Where undo or redo leads: a version, and its edits. Without `history`, the edits are what the file holds. */
+export interface Place<T> {
+    /** `restore` is not filled in: that is for the one place the editor goes to. */
+    trail: Trail<T>;
+    history?: History<T>;
+}
+
+/** One step of undo or redo, and what it takes back or does again: an edit, or the arrival at a version. */
+export interface Step<T> {
+    to: Place<T>;
+    edit?: { before: T; after: T };
+    /** `saved`: made by a save here, not picked from the list. */
+    version?: { id: string; saved: boolean };
+}
+
+const placeAt = <T>(trail: Trail<T>): Place<T> => ({ trail: { ...trail, restore: null }, history: trail.restore?.history });
+
+function stepBack<T>({ trail, history }: Place<T>, exists: (id: string) => boolean): Step<T> | undefined {
+    if (history?.past.length) {
+        const to = undone(history);
+        return { to: { trail, history: to }, edit: { before: to.present, after: history.present } };
+    }
+    const back = wentBack(trail, history, exists);
+    return back === trail ? undefined : { to: placeAt(back), version: { id: trail.now.id, saved: trail.now.from !== undefined } };
+}
+
+/** `clean`: nothing is unsaved here. Redo leaves unsaved work alone when the next version was picked, not made from it. */
+function stepForward<T>({ trail, history }: Place<T>, exists: (id: string) => boolean, isStep: (before: T, after: T) => boolean, clean: boolean): Step<T> | undefined {
+    if (history?.future.length) {
+        const to = redone(history);
+        return { to: { trail, history: to }, edit: { before: history.present, after: to.present } };
+    }
+    const next = nextStop(trail, history?.present, exists, isStep);
+    if (!next || (next.from === undefined && !clean)) return undefined;
+    return { to: placeAt(wentForward(trail, history)), version: { id: next.id, saved: next.from !== undefined } };
+}
+
+/** Every step undo can take from here, over all versions. The next one first. */
+export function stepsBack<T>(from: Place<T>, exists: (id: string) => boolean): Step<T>[] {
+    const steps: Step<T>[] = [];
+    for (let step = stepBack(from, exists); step; step = stepBack(step.to, exists)) steps.push(step);
+    return steps;
+}
+
+/** Every step redo can take from here. The next one first. */
+export function stepsForward<T>(from: Place<T>, exists: (id: string) => boolean, isStep: (before: T, after: T) => boolean, clean: boolean): Step<T>[] {
+    const steps: Step<T>[] = [];
+    for (let step = stepForward(from, exists, isStep, clean); step; step = stepForward(step.to, exists, isStep, !step.to.history?.past.length)) steps.push(step);
+    return steps;
 }

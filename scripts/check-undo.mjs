@@ -2,7 +2,8 @@
 /**
  * Checks for undo and redo: the steps of one value and the versions an editing
  * session goes through (src/utils/history.ts), and the steps of the tapes and the
- * pool (src/utils/projectHistory.ts).
+ * pool (src/utils/projectHistory.ts). The lists of steps, and the name of each edit
+ * (src/utils/toolEdits.ts).
  *
  *   node scripts/check-undo.mjs        (or: npm run check:undo)
  *
@@ -11,8 +12,9 @@
  * Needs Node 22.18+ / 23.6+ (type stripping). Exits 1 on any failure.
  */
 
-import { arrived, edited, newHistory, newTrail, nextStop, previousStop, redone, undone, wentBack, wentForward } from '../src/utils/history.ts';
-import { isUnsaved, newProjectHistory, projectEdited, projectRedone, projectSaved, projectUndone, withoutSteps } from '../src/utils/projectHistory.ts';
+import { arrived, edited, newHistory, newTrail, nextStop, previousStop, redone, stepsBack, stepsForward, undone, wentBack, wentForward } from '../src/utils/history.ts';
+import { describeEdit, NONE } from '../src/utils/toolEdits.ts';
+import { isUnsaved, newProjectHistory, projectEdited, projectRedone, projectSaved, projectStepped, projectUndone, withoutSteps } from '../src/utils/projectHistory.ts';
 
 let failures = 0;
 const check = (ok, label, detail = '') => {
@@ -128,6 +130,60 @@ const at = (s, want, label) => check(s.at() === want, label, `${s.at()}, want ${
     w.undo(); at(w, 'C: [0]', 'then to the one that was current');
 }
 
+section('List of actions');
+{
+    const back = s => stepsBack({ trail: s.trail, history: s.h }, s.exists);
+    const forward = s => stepsForward({ trail: s.trail, history: s.h }, s.exists, isStep, !s.h.past.length);
+    const go = (s, { to }) => { s.trail = { ...to.trail, restore: to.history ? { id: to.trail.now.id, history: to.history } : null }; s.load(0); };
+    const names = list => list.map(({ edit: e, version: v }) => (e ? `${e.before.v}>${e.after.v}` : `${v.saved ? 'save' : 'pick'} ${v.id}`)).join(' ');
+    const copy = s => Object.assign(session(), { trail: s.trail, h: s.h, ids: s.ids, g: s.g });
+
+    const s = session();
+    s.edit(1); s.edit(2); s.save('B'); s.edit(5); s.trail = arrived(s.trail, 'A'); s.load(0);
+    check(names(back(s)) === 'pick A save B 1>2 0>1', 'every step over all versions, the last one first', names(back(s)));
+    s.undo(); s.undo();
+    check(names(forward(s)) === 'save B pick A' && names(back(s)) === '1>2 0>1', 'redo: the next one first', `${names(forward(s))} | ${names(back(s))}`);
+
+    // Any session: a jump of n steps ends where n single steps do, both ways.
+    let seed = 7; const random = n => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % n; };
+    let jumps = 0; const wrong = [];
+    for (let run = 0; run < 150; run++) {
+        const r = session(); let id = 0;
+        for (let i = 0; i < 14; i++) {
+            const what = random(8);
+            if (what < 3) r.edit(100 + random(50)); else if (what === 3) r.save(`v${id++}`); else if (what === 4) r.save(`v${id++}`, true);
+            else if (what === 5) { const all = [...r.ids]; const pick = all[random(all.length)]; if (pick !== r.trail.now.id && !r.h.past.length) { r.trail = arrived(r.trail, pick); r.load(0); } }
+            else for (let n = random(4); n >= 0; n--) r.undo();
+        }
+        for (const [list, single] of [[back, 'undo'], [forward, 'redo']]) {
+            const one = copy(r);
+            list(r).forEach((step, n) => {
+                one[single]();
+                const jump = copy(r); go(jump, step); jumps++;
+                if (jump.at() !== one.at() || names(back(jump)) !== names(back(one)) || names(forward(jump)) !== names(forward(one))) wrong.push(`run ${run}, ${n + 1} x ${single}: ${jump.at()}, want ${one.at()}`);
+            });
+        }
+    }
+    check(!wrong.length && jumps > 500, `a jump over several steps ends where single steps do (${jumps} jumps)`, wrong[0]);
+}
+{
+    const none = { slicePoints: NONE, tempo: null, cutRegions: NONE, cutCrossfade: 0.01, automationPoints: NONE, smooth: false, pitchRegions: NONE };
+    const named = (a, b, want) => { const got = describeEdit({ ...none, ...a }, { ...none, ...b }); check(got === want, want, got); };
+    const r = (id, more = {}) => ({ id, start: 1.5, end: 2, selected: false, ...more });
+    named({ slicePoints: [1, 2] }, { slicePoints: [1, 2, 2.5] }, 'Add cue point at 2.50 s');
+    named({ slicePoints: [1, 2] }, { slicePoints: [2] }, 'Remove cue point at 1.00 s');
+    named({ slicePoints: [1, 2] }, { slicePoints: [1.234, 2] }, 'Move cue point to 1.23 s');
+    named({ slicePoints: [1, 2] }, { slicePoints: [3, 4, 5] }, 'Change the cue points: 3');
+    named({ slicePoints: [1, 2] }, { slicePoints: NONE }, 'Clear the cue points');
+    named({ tempo: 90 }, { tempo: 120.5 }, 'Set the tempo to 120.5 BPM');
+    named({}, { cutRegions: [r('a')] }, 'Add cut at 1.50 s');
+    named({ cutRegions: [r('a'), r('b')] }, { cutRegions: [r('a', { selected: true }), r('b', { start: 1 })] }, 'Change cut at 1.00 s');
+    named({ cutRegions: [r('a')] }, { cutRegions: NONE }, 'Clear the cuts');
+    named({}, { cutCrossfade: 0.025 }, 'Set the crossfade to 25 ms');
+    named({ pitchRegions: [r('a', { semitones: 0 })] }, { pitchRegions: [r('a', { semitones: 3 })] }, 'Change pitch +3 at 1.50 s');
+    named({}, { smooth: true }, 'Smooth curve on');
+}
+
 section('Tapes and pool');
 const version = id => ({ id, timestamp: 0, description: id, blob: null, duration: 1 });
 const file = (id, more = {}) => ({ id, name: id.toUpperCase(), originalName: id, versions: [version(`${id}1`)], currentVersionId: `${id}1`, isParked: true, ...more });
@@ -230,6 +286,14 @@ change('Add 2 files', {}, { d: file('d'), e: file('e') });
     check(projectEdited(h, { ...h.app, projectNotes: 'x' }).past.length === 1, 'an edit that changes no slot or file is not a step');
     for (let i = 0; i < 130; i++) h = projectEdited(h, put(h.app, { 'Blue 2': i % 2 ? 'c' : null }));
     check(h.past.length <= 100, 'at most 100 steps', String(h.past.length));
+}
+
+{
+    let h = newProjectHistory(project());
+    for (const to of ['c', 'b', null, 'c']) h = projectEdited(h, put(h.app, { 'Blue 2': to }));
+    const jump = projectStepped(h, -3);
+    check(jump.past.length === 1 && jump.future.length === 3 && shown(jump.app) === shown(projectUndone(projectUndone(projectUndone(h))).app), 'three steps back at once');
+    check(shown(projectStepped(jump, 2).app) === shown(projectUndone(h).app) && projectStepped(jump, 99).future.length === 0, 'and on again');
 }
 
 section('Is there something to save');
