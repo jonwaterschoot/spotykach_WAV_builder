@@ -24,46 +24,70 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 - [ ] The damaged SD card from the device tests: not reproduced. → [device-test-plan.md](docs/usbuploader/device-test-plan.md)
 
 **Other**
-- [ ] Build & Import: a Skip button for `config.txt` and for `README.md` with `SK/project.json`, in Simple and Advanced. Done on `fix/import-skip-card-files`, not click-tested.
-  - [ ] Import SD ▸ Import to pool: both are on Skip. Import, and the card's `README.md` and `config.txt` are still the other project's.
-  - [ ] Click → on `config.txt`: the README row says "With this build", and the count at the bottom goes up by two. Skip undoes both.
-  - [ ] Build SD: Skip on `config.txt` leaves the card's settings. The README is written with every build, as before.
-- [ ] Build & Import, fixed on the same branch, not click-tested:
-  - [ ] Open Import / Build and switch to Import SD: Import to pool is selected and nothing goes to the card. Back on Build SD, the standard build is selected again. A choice made by hand stays when switching.
-  - [ ] Take only `config.txt` into the project, no slots: the project has the card's settings, and the log says so.
-  - [ ] After any import from the card, Save shows unsaved changes. Before, closing or switching projects gave no warning.
-- [ ] Editor: cue points and cutting slices. Done on `feat/editor-cues`, not click-tested.
-  - [ ] Open a sliced file: its cue points show before any tool is open. **Cues** above the wave goes from lines to small marks to hidden, and the choice is still there after closing the editor.
-  - [ ] **Slicer / Cue** ▸ Cut slice: the slice's audio is gone, the other markers are still on their hits, and the version before it is in History.
-  - [ ] Cutter ▸ Pick slices: click slices to cut them, click again to keep them, then Preview and Apply.
-  - [ ] Type in a marker's time field with Delete and Backspace: only the text changes. Outside a field, Delete removes the marker under the mouse, or the start marker of the selected slice.
-  - [ ] A cut in the Cutter with the default crossfade: the slices behind it start on the hit. They were 10 ms late.
-- [ ] Editor: undo and redo. Done on `feat/editor-undo`, not click-tested.
-  - [ ] Drag two markers, then Ctrl+Z twice: each press takes back one whole drag. Ctrl+Shift+Z or Ctrl+Y puts them back, and so do the buttons above the wave.
-  - [ ] Cut slice, then Ctrl+Z: the audio and all markers are back. Both versions stay in History.
-  - [ ] Draw cuts in the Cutter, Apply, then Ctrl+Z: the Cutter opens with the cuts still drawn, to change and apply again. The next Ctrl+Z takes back the last cut.
-  - [ ] The same for Automation and Pitch. Discard can be undone too.
-  - [ ] Move a marker, Save to File, then Ctrl+Z: the marker moves back, and the file is on the version before the save.
-  - [ ] Type in a marker's time field: Ctrl+Z there only changes the text.
+- [x] Build & Import: a Skip button for `config.txt` and for `README.md` with `SK/project.json`, in Simple and Advanced. Done on `fix/import-skip-card-files`. Click-tested (Dec 21).
+  - [x] Import SD ▸ Import to pool: both are on Skip. Import, and the card's `README.md` and `config.txt` are still the other project's.
+  - [x] Click → on `config.txt`: the README row says "With this build", and the count at the bottom goes up by two. Skip undoes both.
+  - [x] Build SD: Skip on `config.txt` leaves the card's settings. The README is written with every build, as before.
+- [x] Build & Import, fixed on the same branch, not click-tested:
+  - [x] Open Import / Build and switch to Import SD: Import to pool is selected and nothing goes to the card. Back on Build SD, the standard build is selected again. A choice made by hand stays when switching.
+  - [x] Take only `config.txt` into the project, no slots: the project has the card's settings, and the log says so.
+  - [x] After any import from the card, Save shows unsaved changes. Before, closing or switching projects gave no warning.
+- [x] Editor: cue points and cutting slices. Done on `feat/editor-cues`. Click-tested (Dec 21).
+  - [x] Open a sliced file: its cue points show before any tool is open. **Cues** above the wave goes from lines to small marks to hidden, and the choice is still there after closing the editor.
+  - [x] **Slicer / Cue** ▸ Cut slice: the slice's audio is gone, the other markers are still on their hits, and the version before it is in History.
+  - [x] Cutter ▸ Pick slices: click slices to cut them, click again to keep them, then Preview and Apply.
+  - [x] Type in a marker's time field with Delete and Backspace: only the text changes. Outside a field, Delete removes the marker under the mouse, or the start marker of the selected slice.
+  - [x] A cut in the Cutter with the default crossfade: the slices behind it start on the hit. They were 10 ms late.
+- [ ] Editor: undo and redo. Done on `feat/editor-undo`. Click-tested (Dec 21), except on a phone.
+  - [x] Drag two markers, then Ctrl+Z twice: each press takes back one whole drag. Ctrl+Shift+Z or Ctrl+Y puts them back, and so do the buttons above the wave.
+  - [x] Cut slice, then Ctrl+Z: the audio and all markers are back. Both versions stay in History.
+  - [x] Draw cuts in the Cutter, Apply, then Ctrl+Z: the Cutter opens with the cuts still drawn, to change and apply again. The next Ctrl+Z takes back the last cut.
+  - [x] The same for Automation and Pitch. Discard can be undone too.
+  - [x] Move a marker, Save to File, then Ctrl+Z: the marker moves back, and the file is on the version before the save.
+  - [x] Type in a marker's time field: Ctrl+Z there only changes the text.
   - [ ] Hold Ctrl+Z: it stops at the last unsaved edit and doesn't run on through the versions.
-  - [ ] Change the EQ and press Ctrl+Z: a message says undo doesn't cover it. Same for Trim/Fade, Limiter and Loop.
-  - [ ] Edit a slice from the Mangler's sequencer: Ctrl+Z works in the editor only. After closing it, in the sequencer again.
+     - holding works like a keystroke repeat, needs a fix!
+  - [x] Change the EQ and press Ctrl+Z: a message says undo doesn't cover it. Same for Trim/Fade, Limiter and Loop.
+  - [x] Edit a slice from the Mangler's sequencer: Ctrl+Z works in the editor only. After closing it, in the sequencer again.
   - [ ] On a phone: Undo and Redo are at the end of the zoom row.
-- [ ] Studio: undo and redo on the tapes and in the pool. Done on `feat/tape-undo`, not click-tested.
-  - [ ] Move a slot, swap two, remove one, then Ctrl+Z three times: each press takes back one change, and a message names it. Ctrl+Shift+Z, Ctrl+Y and the buttons left of Save do the same.
-  - [ ] Delete a file that is in a slot, save the project, then Ctrl+Z: it is back in its slot and in its place in the pool, and it plays. Save and open the project again: still there.
-  - [ ] Select several slots or pool files and move or delete them: one Ctrl+Z takes back all of them.
-  - [ ] Edit a file, save the edit and close the editor, then Ctrl+Z: the file is on the version from before you opened it. The edits stay in History.
-  - [ ] Import from the card into slots, close the transfer window, then Ctrl+Z: the slots, the files and the `config.txt` settings are as before. The card is not touched.
-  - [ ] With one tape on screen, undo a change on another tape: Studio shows that tape.
-  - [ ] Type in the notes or a file name: Ctrl+Z there only changes the text.
-  - [ ] Record two or more parts into slots with one click: one Ctrl+Z takes them out again.
-  - [ ] After Clean Up Project, or after opening another project, Undo and Redo are off.
-  - [ ] Fixed on the same branch: a file deleted within a second of adding it to a slot stays deleted. On a window under 1180 px wide, the header's last buttons are on screen: the app's name makes way.
+- [x] Studio: undo and redo on the tapes and in the pool. Done on `feat/tape-undo`. Click-tested (Dec 21).
+  - [x] Move a slot, swap two, remove one, then Ctrl+Z three times: each press takes back one change, and a message names it. Ctrl+Shift+Z, Ctrl+Y and the buttons left of Save do the same.
+  - [x] Delete a file that is in a slot, save the project, then Ctrl+Z: it is back in its slot and in its place in the pool, and it plays. Save and open the project again: still there.
+  - [x] Select several slots or pool files and move or delete them: one Ctrl+Z takes back all of them.
+  - [x] Edit a file, save the edit and close the editor, then Ctrl+Z: the file is on the version from before you opened it. The edits stay in History.
+  - [x] Import from the card into slots, close the transfer window, then Ctrl+Z: the slots, the files and the `config.txt` settings are as before. The card is not touched.
+  - [x] With one tape on screen, undo a change on another tape: Studio shows that tape.
+  - [x] Type in the notes or a file name: Ctrl+Z there only changes the text.
+  - [x] Record two or more parts into slots with one click: one Ctrl+Z takes them out again.
+  - [x] After Clean Up Project, or after opening another project, Undo and Redo are off.
+  - [x] Fixed on the same branch: a file deleted within a second of adding it to a slot stays deleted. On a window under 1180 px wide, the header's last buttons are on screen: the app's name makes way.
 - [x] `config.txt`: Record right away (`rec_nw_a`/`rec_nw_b`) tested on a device, passed (Dec 15).
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
 - [ ] Code health: one item per session, from the list below.
+
+**Click test notes**
+
+- config.txt editor: the two items ´Cue points´ and ´Slice: one at a time´ 
+  - they could be grouped / listed below each other
+  - the names? should we use Cue in both names of their title? or group them under CUE?
+  - the help texts, are very small, we could add an enlarge icon to maginfy the help text ort just make the help texts larger as they are hidden by default
+
+Editor:
+- History column:
+  - we could say we have two types of history, the actions and the intemediary saved steps
+  - it might be good to add the option to have two history lists, one witht the actions as well
+  - For the saved files / versions: add a clean button in the editors history tab, it suggests to keep original + last edit, a modal holds to confirm, with the choice to keep only last step.
+  - add more margin between "replace with recording" and the "X" button.
+
+- History in main tapes view: 
+  - next to the undu redo buttons: add a button with modal / menu that shows the list of undo-able items. clicking in that list goes to that step. If it overlaps the view making it semi transparant might help if it involves moving slots around.
+  - if an undo brings back to the saved state, the save button shouldn't be highlighted anymore.
+
+
+- Holding CTRL+Z is running through all steps, like a normal held key repeats keystrokes (is this an os dependand setting? Check)
+
+
 
 ## Bugs
 
