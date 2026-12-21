@@ -27,7 +27,7 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 - [ ] Editor: undo on a phone. Undo and Redo are at the end of the zoom row.
 - [ ] From the second click-test notes (Dec 21). Done on `feat/undo-lists` (the link) and `feat/config-window`, not click-tested.
   - [ ] Editor ▸ History ▸ Versions ▸ Clean up: the dialog links to Clean Up Project, which closes the editor. With unsaved edits the link is off and says why.
-  - [ ] `config.txt` window: drag an edge or the corner to resize it. Narrow, the file moves below the settings. Close and open it again, or reload: same size.
+  - [x] `config.txt` window: drag an edge or the corner to resize it. Narrow, the file moves below the settings. Close and open it again, or reload: same size. Click-tested (Dec 21).
   - [ ] Its card and USB buttons are one row each, with Done on the right.
   - [ ] Studio at 820 px wide with USB on: the Settings button is on screen. Notes shows only its icon below 1024 px.
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
