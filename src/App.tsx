@@ -5427,7 +5427,7 @@ function App({ onExitToHub }: AppProps) {
                   </button>
                 )}
                 <img src={logoImg} alt="Spotykach Logo" className="h-8 w-auto object-contain shrink-0" />
-                <span className="text-lg font-bold tracking-tight bg-gradient-to-r from-synthux-orange to-synthux-yellow bg-clip-text text-transparent hidden sm:block font-header leading-none">
+                <span className="text-lg font-bold tracking-tight bg-gradient-to-r from-synthux-orange to-synthux-yellow bg-clip-text text-transparent hidden min-[1180px]:block font-header leading-none">
                   Spotykach WAV.builder
                 </span>
               </div>
