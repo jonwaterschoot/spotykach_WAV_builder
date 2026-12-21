@@ -303,6 +303,7 @@ Before starting: back up the SD card's `SK` folder, close any DAW, use a direct 
 ### Results, round 4
 
 - **H29 (Windows 11, Chrome 158): passed** (Dec 21). HELLO reports 1.4.2, `serial connect 0483:5740` shows once, connected in 2.18 s.
-- **H30: passed for the cable pull.** The status says "Spotykach disconnected: Connection to Spotykach lost." and the diagnostics end with the same line.
-- **H31: passed** for pushing and pulling files, and for reading `config.txt`.
-- H32 to H35 and I36: not run yet.
+- **H30: passed.** The status says "Spotykach disconnected: Connection to Spotykach lost." and the diagnostics end with the same line.
+- **H31: passed.**
+- **H32 to H35: passed** (Dec 21). The lone marker at 0 behaves as expected.
+- I36: not run yet, needs a Mac.
