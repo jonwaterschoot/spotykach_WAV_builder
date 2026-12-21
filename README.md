@@ -41,7 +41,7 @@ The app opens on a hub, grouped by what you came to do:
 -   **Waveform Editor**: 
     -   The editor uses a destructive workflow, yet a history of each iteration is kept in the project and shown per file in the editor's history panel. This allows you to go back to any previous iteration of the file.
 
-    -   **Main Controls**: Global playback, waveform display, and file management.
+    -   **Main Controls**: Global playback, waveform display, and file management. *Cues* shows the cue points as lines, as small marks, or not at all.
     -   **Trim / Fade**: Set start/end trim points and apply fade-in/fade-out curves. **Hardware Constraints**: Visual indicators for the strictly enforced 42-second hardware buffer limit.
     -   **Automation**: Draw volume automation envelopes over time (ramps, dips, custom shapes).
     -   **Loop**: Seamless loops, sample-accurate in playback. *Free* takes any selection and folds a crossfade over the seam. *BPM Sync* makes the loop a whole number of bars at a BPM (read from the file's name or tag, or detected), with an optional fade into the downbeat and slice markers per bar or beat.
@@ -49,8 +49,8 @@ The app opens on a hub, grouped by what you came to do:
     -   **Pitch**: Pitch-shift the sample or multiple parts of the sample.
     -   **Limiter**: Ceiling limiter to prevent clipping and control peak output level.
     -   **Normalize**: Boost or lower the file's peak or RMS level to a target value.
-    -   **Cutter**: Cut out unwanted sections and merge remaining pieces with a crossfade.
-    -   **Slicer**: Up to 255 slices with keyboard/MIDI auditioning. They reach the card as cue points, which the Spotykach's slice mode plays.
+    -   **Cutter**: Cut out unwanted sections and merge remaining pieces with a crossfade. In a sliced file, *Pick slices* cuts whole slices with a click.
+    -   **Slicer / Cue**: Up to 255 slices with keyboard/MIDI auditioning. *Cut slice* takes a slice's audio out of the file. They reach the card as cue points, which the Spotykach's slice mode plays.
     -   **Stereo**: split stereo files into two mono files with visual feedback of the two channels.
     -   **Mangler**: a new take from random snippets of the open file, with a cue point at each snippet.
 -   **Sample Browser**:

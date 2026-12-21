@@ -2,6 +2,9 @@ import React, { useRef, useCallback, useState, useEffect } from 'react';
 import { isCoarsePointer } from '../utils/touchGestures';
 import { isTyping } from '../utils/keyboard';
 
+/** How cue points show while the Slicer is closed: lines with numbers, small marks along the bottom, or not at all. */
+export type CueView = 'full' | 'small' | 'off';
+
 interface SlicerOverlayProps {
     points: number[]; // time positions in seconds
     duration: number;
@@ -13,7 +16,8 @@ interface SlicerOverlayProps {
     activeSliceIdx?: number;
     onActiveSliceChange?: (idx: number) => void;
     hoveredMarkerIdx?: number | null;
-    showAlways?: boolean;
+    /** Used while `active` is false. */
+    view?: CueView;
     isLocked?: boolean;
 }
 
@@ -28,7 +32,7 @@ const SlicerOverlay: React.FC<SlicerOverlayProps> = ({
     activeSliceIdx,
     onActiveSliceChange,
     hoveredMarkerIdx,
-    showAlways = false,
+    view = 'off',
     isLocked = false,
 }) => {
     const svgRef = useRef<SVGSVGElement>(null);
@@ -129,10 +133,26 @@ const SlicerOverlay: React.FC<SlicerOverlayProps> = ({
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [active, isLocked, points, onPointsChange, hoverIdx, activeSliceIdx]);
 
-    if ((!active && !showAlways) || width <= 0 || duration <= 0) return null;
+    if ((!active && view === 'off') || width <= 0 || duration <= 0) return null;
 
     // Sorted points for rendering
     const sorted = [...points].sort((a, b) => a - b);
+
+    if (!active && view === 'small') {
+        return (
+            <svg className="absolute inset-0 z-20 pointer-events-none" width={width} height={height}>
+                {sorted.map((time, idx) => {
+                    const x = timeToX(time);
+                    return <path key={idx} d={`M ${x - 5} ${height} L ${x} ${height - 9} L ${x + 5} ${height} Z`} fill="#f87171" />;
+                })}
+            </svg>
+        );
+    }
+
+    // Numbers and times on top of each other can't be read: leave them to the Slicer, or a closer zoom.
+    const gap = Math.min(...sorted.map((time, idx) => timeToX(time) - timeToX(idx ? sorted[idx - 1] : 0)));
+    const showNumbers = active || gap >= 20;
+    const showTimes = active || gap >= 40;
 
     const activeStart = activeSliceIdx === 0 ? 0 : (activeSliceIdx && sorted[activeSliceIdx - 1]) || 0;
     const activeEnd = activeSliceIdx !== undefined && activeSliceIdx < sorted.length ? sorted[activeSliceIdx] : duration;
@@ -191,7 +211,7 @@ const SlicerOverlay: React.FC<SlicerOverlayProps> = ({
                         />
 
                         {/* Slice number badge */}
-                        <circle
+                        {showNumbers && <circle
                             cx={x}
                             cy={14}
                             r={9}
@@ -201,8 +221,8 @@ const SlicerOverlay: React.FC<SlicerOverlayProps> = ({
                             onMouseEnter={() => setHoverIdx(idx)}
                             onMouseLeave={() => setHoverIdx(null)}
                             style={{ cursor: 'pointer' }}
-                        />
-                        <text
+                        />}
+                        {showNumbers && <text
                             x={x}
                             y={18}
                             textAnchor="middle"
@@ -213,7 +233,7 @@ const SlicerOverlay: React.FC<SlicerOverlayProps> = ({
                             pointerEvents="none"
                         >
                             {sliceNum}
-                        </text>
+                        </text>}
 
                         {/* Remove Marker Icon on Hover */}
                         {hoverIdx === idx && active && !isLocked && (
@@ -244,7 +264,7 @@ const SlicerOverlay: React.FC<SlicerOverlayProps> = ({
                         )}
 
                         {/* Time label at bottom */}
-                        <text
+                        {showTimes && <text
                             x={x}
                             y={height - 4}
                             textAnchor="middle"
@@ -254,13 +274,13 @@ const SlicerOverlay: React.FC<SlicerOverlayProps> = ({
                             pointerEvents="none"
                         >
                             {time.toFixed(2)}s
-                        </text>
+                        </text>}
                     </g>
                 );
             })}
 
             {/* Slice count indicator */}
-            <text
+            {active && <text
                 x={width - 8}
                 y={14}
                 textAnchor="end"
@@ -270,7 +290,7 @@ const SlicerOverlay: React.FC<SlicerOverlayProps> = ({
                 pointerEvents="none"
             >
                 {sorted.length}/{maxSlices}
-            </text>
+            </text>}
 
             {/* The device plays these markers once Cue points is on in config.txt. */}
             {active && (

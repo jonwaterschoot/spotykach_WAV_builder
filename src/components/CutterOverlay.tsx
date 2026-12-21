@@ -1,6 +1,7 @@
 import React, { useRef, useCallback, useState, useEffect } from 'react';
 import { isCoarsePointer } from '../utils/touchGestures';
 import { isTyping } from '../utils/keyboard';
+import { toggleCut } from '../lib/audio/cuts';
 
 export interface CutRegion {
     id: string;
@@ -19,6 +20,8 @@ interface CutterOverlayProps {
     isPreviewing?: boolean;
     snapPoints?: number[];
     snapToSlices?: boolean;
+    /** A click cuts the slice between two `snapPoints`, or keeps it again. Cuts can't be drawn or dragged meanwhile. */
+    pickSlices?: boolean;
 }
 
 const CutterOverlay: React.FC<CutterOverlayProps> = ({
@@ -31,6 +34,7 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
     isPreviewing = false,
     snapPoints = [],
     snapToSlices = false,
+    pickSlices = false,
 }) => {
     const svgRef = useRef<SVGSVGElement>(null);
     const coarse = isCoarsePointer();
@@ -68,6 +72,22 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
 
     // Generate unique ID
     const genId = () => `cut-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`;
+
+    const [hovered, setHovered] = useState<number | null>(null); // seconds
+    const sliceAt = (time: number) => {
+        const edges = [0, ...[...snapPoints].sort((a, b) => a - b), duration];
+        const end = edges.findIndex((edge, i) => i > 0 && time < edge);
+        return end < 1 ? null : { start: edges[end - 1], end: edges[end] };
+    };
+
+    const handlePickSlice = (e: React.MouseEvent) => {
+        const slice = sliceAt(xToTime(getMouseX(e)));
+        // The second click of a double-click would undo the first.
+        if (!slice || e.detail > 1) return;
+        onRegionsChange(toggleCut(regions, slice).map(cut =>
+            regions.find(r => r.start === cut.start && r.end === cut.end) ?? { ...cut, id: genId(), selected: false }));
+    };
+    const hoveredSlice = pickSlices && hovered !== null ? sliceAt(hovered) : null;
 
     // Double-click to create a new cut region (default 0.5s wide)
     const handleDoubleClick = useCallback((e: React.MouseEvent) => {
@@ -246,9 +266,11 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
             className="absolute inset-0 z-20"
             width={width}
             height={height}
-            style={{ pointerEvents: active ? 'auto' : 'none' }}
-            onClick={handleBackgroundClick}
-            onDoubleClick={handleDoubleClick}
+            style={{ pointerEvents: active ? 'auto' : 'none', cursor: pickSlices ? 'pointer' : undefined }}
+            onClick={pickSlices ? handlePickSlice : handleBackgroundClick}
+            onDoubleClick={pickSlices ? undefined : handleDoubleClick}
+            onPointerMove={pickSlices ? e => setHovered(xToTime(getMouseX(e))) : undefined}
+            onPointerLeave={() => setHovered(null)}
         >
             {/* Striped pattern for cut regions */}
             <defs>
@@ -256,6 +278,13 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
                     <line x1="0" y1="0" x2="0" y2="8" stroke="rgba(239,68,68,0.3)" strokeWidth="4" />
                 </pattern>
             </defs>
+
+            {hoveredSlice && (
+                <rect
+                    x={timeToX(hoveredSlice.start)} y={0} width={timeToX(hoveredSlice.end) - timeToX(hoveredSlice.start)} height={height}
+                    fill="rgba(255,255,255,0.08)" pointerEvents="none"
+                />
+            )}
 
             {isPreviewing ? (() => {
                 const sorted = [...regions].sort((a, b) => a.start - b.start);
@@ -286,7 +315,7 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
                 const isSelected = region.selected;
 
                 return (
-                    <g key={region.id}>
+                    <g key={region.id} style={pickSlices ? { pointerEvents: 'none' } : undefined}>
                         {/* Cut region background */}
                         <rect
                             x={x}

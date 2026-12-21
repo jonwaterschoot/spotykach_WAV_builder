@@ -2,7 +2,7 @@ import type React from 'react';
 import { useEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react';
 import WaveSurfer from 'wavesurfer.js';
 import RegionsPlugin from 'wavesurfer.js/dist/plugins/regions.esm.js';
-import { Play, Pause, RotateCcw, Check, ZoomIn, ZoomOut, ArrowLeftRight, Scissors, Save, Repeat, BarChart2, Eye, EyeOff, Lock, Unlock, Magnet, Download, Copy, Trash2, X, XCircle, Activity, PlusCircle, Sliders, RefreshCw, Maximize2, Minimize2, Music, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Keyboard, Dices, Mic, History as HistoryIcon } from 'lucide-react';
+import { Play, Pause, RotateCcw, Check, ZoomIn, ZoomOut, ArrowLeftRight, Scissors, Save, Repeat, BarChart2, Eye, Flag, Lock, Unlock, Magnet, Download, Copy, Trash2, X, XCircle, Activity, PlusCircle, Sliders, RefreshCw, Maximize2, Minimize2, Music, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Keyboard, Dices, Mic, History as HistoryIcon } from 'lucide-react';
 import { Rnd } from 'react-rnd';
 import { audioProcessor } from '../lib/audio/audioProcessor';
 import { encodeWAV } from '../lib/audio/wavEncoder';
@@ -19,7 +19,7 @@ import type { AutomationPoint } from './AutomationOverlay';
 import { PlayheadRuler } from './PlayheadRuler';
 import CutterOverlay from './CutterOverlay';
 import type { CutRegion } from './CutterOverlay';
-import SlicerOverlay from './SlicerOverlay';
+import SlicerOverlay, { type CueView } from './SlicerOverlay';
 import PitchOverlay from './PitchOverlay';
 import type { PitchRegion } from './PitchOverlay';
 import { DbScale } from './DbScale';
@@ -776,7 +776,7 @@ const TOOL_LABELS: Record<string, string> = {
     limiter: 'Limiter',
     normalize: 'Normalize',
     cutter: 'Cutter',
-    slicer: 'Slicer',
+    slicer: 'Slicer / Cue',
     stereo: 'Stereo',
     mangle: 'Mangler',
 };
@@ -793,6 +793,15 @@ export const TAPE_COMMIT_LABELS: CommitLabels = {
 };
 
 const WAVE_HEIGHT_KEY = 'waveformEditor.waveHeight';
+const CUE_VIEW_KEY = 'waveformEditor.cueView';
+/** Seconds. Short, so the next slice keeps its attack; enough to avoid a click. */
+const SLICE_CUT_CROSSFADE = 0.002;
+/** What the view bar's Cues button does next. */
+const CUE_VIEWS: Record<CueView, { next: CueView; title: string }> = {
+    full: { next: 'small', title: 'Cue points: lines. Click for small marks' },
+    small: { next: 'off', title: 'Cue points: small marks. Click to hide' },
+    off: { next: 'full', title: 'Cue points: hidden. Click to show' },
+};
 const WAVE_HEIGHT_DEFAULT = 256;
 /** A phone on its side: a lower wave, so it fits under the tools with its trim grips in view. */
 const defaultWaveHeight = () =>
@@ -1033,6 +1042,8 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     // Cutter State
     const [cutRegions, setCutRegions] = useState<CutRegion[]>([]);
     const [cutCrossfade, setCutCrossfade] = useState(0.01);
+    /** Cutter: a click on a slice cuts it, instead of drawing cuts by hand. */
+    const [pickSlices, setPickSlices] = useState(false);
     const [isPreviewingCut, setIsPreviewingCut] = useState(false);
 
     // Pitch State
@@ -1049,7 +1060,19 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     const [initialTempo, setInitialTempo] = useState<number | null>(null);
     const [activeSliceIdx, setActiveSliceIdx] = useState<number>(0);
     const [isSlicerLocked, setIsSlicerLocked] = useState(false);
-    const [showGlobalSlices, setShowGlobalSlices] = useState(false);
+    /** Cue points on the wave while the Slicer is closed. Remembered per browser. */
+    const [cueView, setCueView] = useState<CueView>(() => {
+        try {
+            const saved = localStorage.getItem(CUE_VIEW_KEY);
+            if (saved && saved in CUE_VIEWS) return saved as CueView;
+        } catch { /* storage blocked: use the default */ }
+        return 'full';
+    });
+    const cycleCueView = () => {
+        const { next } = CUE_VIEWS[cueView];
+        setCueView(next);
+        try { localStorage.setItem(CUE_VIEW_KEY, next); } catch { /* not critical */ }
+    };
     const [snapToSlices, setSnapToSlices] = useState(false);
     const [customSliceCount, setCustomSliceCount] = useState<number>(32);
     const [detectLevel, setDetectLevel] = useState<CueLevel>('auto');
@@ -2755,11 +2778,23 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
 
 
     // Cutter Handlers
+    const pickingSlices = activeTool === 'cutter' && pickSlices && slicePoints.length > 0 && !isPreviewingCut;
+
     const slicePointsAfterCut = (cuts: Span[], crossfade: number) => !originalBuffer ? [] :
         cutSlicePoints(slicePoints, cutLayout(cuts, originalBuffer.length, originalBuffer.sampleRate, crossfade), originalBuffer.sampleRate);
 
+    /** Previews can be shorter than the file: the cut's markers move with it, the others are left out. */
+    const shownSlicePoints = !originalBuffer || activeTool === 'slicer' || Math.abs(editorDuration - originalBuffer.duration) < 0.005 ? slicePoints
+        : isPreviewingCut ? slicePointsAfterCut(cutRegions, cutCrossfade) : [];
+
+    const cutsEverything = () => {
+        if (!originalBuffer || cutLayout(cutRegions, originalBuffer.length, originalBuffer.sampleRate, 0).keeps.length > 0) return false;
+        showToast("The cuts cover the whole file. Keep at least one part", "error");
+        return true;
+    };
+
     const handlePreviewCut = async () => {
-        if (!originalBuffer || !wavesurfer.current || cutRegions.length === 0) return;
+        if (!originalBuffer || !wavesurfer.current || cutRegions.length === 0 || cutsEverything()) return;
         try {
             setIsProcessing(true);
             const regionsToRemove = cutRegions.map(r => ({ start: r.start, end: r.end }));
@@ -2787,7 +2822,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     };
 
     const handleApplyCut = async () => {
-        if (!originalBuffer || cutRegions.length === 0) return;
+        if (!originalBuffer || cutRegions.length === 0 || cutsEverything()) return;
         setIsProcessing(true);
         try {
             const regionsToRemove = cutRegions.map(r => ({ start: r.start, end: r.end }));
@@ -2919,6 +2954,27 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
 
     const handlePlaySlice = () => {
         playSliceByIndex(activeSliceIdx);
+    };
+
+    /** Slicer: cuts the selected slice's audio out, as a new version. The Slicer stays open on the next slice. */
+    const handleCutSlice = async () => {
+        if (!originalBuffer || slicePoints.length === 0 || isSlicerLocked) return;
+        setIsProcessing(true);
+        try {
+            const cut = {
+                start: activeSliceIdx === 0 ? 0 : slicePoints[activeSliceIdx - 1],
+                end: slicePoints[activeSliceIdx] ?? originalBuffer.duration,
+            };
+            const processed = await audioProcessor.cutAndMerge(originalBuffer, [cut], SLICE_CUT_CROSSFADE);
+            const meta = { ...(metadata || {}), slicePoints: slicePointsAfterCut([cut], SLICE_CUT_CROSSFADE), tempo: tempo || undefined, id: metadata?.id || slot.fileId || uuidv4(), processing: ['cut'] };
+            onSave(encodeWAV(processed, meta), processed.duration, `Cut slice ${activeSliceIdx + 1} (-${(cut.end - cut.start).toFixed(2)}s)`, true, ['cut']);
+            showToast(`Slice ${activeSliceIdx + 1} cut. The version before it is in History.`, "success");
+        } catch (e) {
+            console.error(e);
+            showToast("Failed to cut the slice", "error");
+        } finally {
+            setIsProcessing(false);
+        }
     };
 
     // Refs for stable event listeners (Keyboard, MIDI) — declared after functions they reference
@@ -4250,7 +4306,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                     { id: 'trim', group: 'Edit', label: 'Trim/Fade', icon: <Scissors size={13} />, description: 'Cut the ends, fade in and out', textColor: 'text-synthux-green', activeColor: 'bg-synthux-green', hasContent: isTrimDirty },
                                     { id: 'cutter', group: 'Edit', label: 'Cutter', icon: <Scissors size={13} />, description: 'Remove parts from the middle', textColor: 'text-amber-400', activeColor: 'bg-amber-500', hasContent: isCutterDirty },
                                     { id: 'loop', group: 'Edit', label: 'Loop', icon: <Repeat size={13} />, description: 'Seamless loops: free, or whole bars at a BPM', textColor: 'text-synthux-blue', activeColor: 'bg-synthux-blue', hasContent: false },
-                                    { id: 'slicer', group: 'Edit', label: 'Slicer', icon: <Scissors size={13} className="rotate-90" />, description: 'Slice markers for the card', textColor: 'text-red-400', activeColor: 'bg-red-500', hasContent: isSlicerDirty },
+                                    { id: 'slicer', group: 'Edit', label: 'Slicer / Cue', icon: <Scissors size={13} className="rotate-90" />, description: 'Cue points for the card, and cutting slices out', textColor: 'text-red-400', activeColor: 'bg-red-500', hasContent: isSlicerDirty },
                                     { id: 'stereo', group: 'Edit', label: 'Stereo', icon: <ArrowLeftRight size={13} />, description: 'Split or keep one side', textColor: 'text-purple-400', activeColor: 'bg-purple-500', hasContent: false },
                                     { id: 'automation', group: 'Level', label: 'Automation', icon: <Activity size={13} />, description: 'Draw the volume over time', textColor: 'text-orange-400', activeColor: 'bg-orange-500', hasContent: isAutomationDirty },
                                     { id: 'normalize', group: 'Level', label: 'Normalize', icon: <BarChart2 size={13} />, description: 'Bring the peak to a level', textColor: 'text-synthux-yellow', activeColor: 'bg-synthux-yellow', hasContent: false },
@@ -4979,8 +5035,20 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                         className="w-20 h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-amber-400"
                                                     />
                                                 </div>
-                                                <div className="text-[9px] text-gray-600 max-w-[100px] leading-tight">
-                                                    Double-click waveform to add. Drag edges.
+                                                {slicePoints.length > 0 && (
+                                                    <button
+                                                        onClick={() => setPickSlices(!pickSlices)}
+                                                        disabled={isPreviewingCut}
+                                                        aria-pressed={pickSlices}
+                                                        className={`flex items-center gap-1.5 px-2 py-1.5 rounded text-[10px] font-bold uppercase transition-colors disabled:opacity-40 ${pickSlices ? 'bg-amber-500 text-white' : 'bg-gray-800 hover:bg-gray-700 text-amber-400'}`}
+                                                        onMouseEnter={() => setHelpText("Click whole slices to cut them, instead of drawing cuts")}
+                                                        onMouseLeave={() => setHelpText("")}
+                                                    >
+                                                        <Flag size={12} /> Pick slices
+                                                    </button>
+                                                )}
+                                                <div className="text-[9px] text-gray-500 max-w-[110px] leading-tight">
+                                                    {pickingSlices ? 'Click a slice to cut it, again to keep it.' : 'Double-click waveform to add. Drag edges.'}
                                                 </div>
                                             </div>
 
@@ -5054,8 +5122,18 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                     >
                                                         <Play size={14} className="ml-0.5" />
                                                     </button>
+                                                    <button
+                                                        onClick={handleCutSlice}
+                                                        disabled={slicePoints.length === 0 || isSlicerLocked || isProcessing}
+                                                        className="flex items-center gap-1.5 px-2 py-1.5 rounded text-[10px] font-bold uppercase bg-gray-800 hover:bg-red-600 text-red-400 hover:text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                                                        title="Cut this slice's audio out of the file"
+                                                        onMouseEnter={() => setHelpText("Cut this slice's audio out. The version before it stays in History")}
+                                                        onMouseLeave={() => setHelpText("")}
+                                                    >
+                                                        <Scissors size={12} /> Cut slice
+                                                    </button>
 
-                                                    <div className="flex items-center gap-4 ml-2">
+                                                    <div className="flex items-center gap-2 ml-2">
                                                         {/* Start Marker */}
                                                         <div className="flex flex-col gap-0.5 text-center">
                                                             <div className="text-[9px] uppercase font-bold text-gray-500">
@@ -5067,7 +5145,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                                 ) : (
                                                                     <>
                                                                         <ScrubNumber
-                                                                            value={slicePoints[activeSliceIdx - 1] ?? 0} step={0.001} width="w-20"
+                                                                            value={slicePoints[activeSliceIdx - 1] ?? 0} step={0.001} width="w-[4.5rem]"
                                                                             min={slicePoints[activeSliceIdx - 2] ?? 0} max={slicePoints[activeSliceIdx] ?? editorDuration}
                                                                             disabled={isSlicerLocked} ariaLabel={`Marker ${activeSliceIdx - 1 + 1}, seconds`}
                                                                             onChange={(v) => handleSliceMarkerChange(activeSliceIdx - 1, v)}
@@ -5098,7 +5176,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                                 ) : (
                                                                     <>
                                                                         <ScrubNumber
-                                                                            value={slicePoints[activeSliceIdx] ?? 0} step={0.001} width="w-20"
+                                                                            value={slicePoints[activeSliceIdx] ?? 0} step={0.001} width="w-[4.5rem]"
                                                                             min={slicePoints[activeSliceIdx - 1] ?? 0} max={slicePoints[activeSliceIdx + 1] ?? editorDuration}
                                                                             disabled={isSlicerLocked} ariaLabel={`Marker ${activeSliceIdx + 1}, seconds`}
                                                                             onChange={(v) => handleSliceMarkerChange(activeSliceIdx, v)}
@@ -5120,8 +5198,6 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                     </div>
                                                 </div>
 
-                                                <div className="h-6 w-px bg-gray-800 mx-1 phone:hidden"></div>
-
                                                 <div className="flex items-center gap-1 bg-black/40 p-1.5 rounded-lg border border-gray-800">
                                                     <button 
                                                         onClick={() => setIsSlicerLocked(!isSlicerLocked)}
@@ -5131,13 +5207,6 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                         {isSlicerLocked ? <Lock size={12} /> : <Unlock size={12} />}
                                                     </button>
                                                     <button 
-                                                        onClick={() => setShowGlobalSlices(!showGlobalSlices)}
-                                                        className={`p-1.5 rounded transition-colors ${showGlobalSlices ? 'bg-blue-900/40 text-blue-400 hover:text-blue-300' : 'bg-gray-800 text-gray-500 hover:text-gray-300'}`}
-                                                        title="Show Slices in All Tools"
-                                                    >
-                                                        {showGlobalSlices ? <Eye size={12} /> : <EyeOff size={12} />}
-                                                    </button>
-                                                    <button 
                                                         onClick={() => setSnapToSlices(!snapToSlices)}
                                                         className={`p-1.5 rounded transition-colors ${snapToSlices ? 'bg-synthux-blue/40 text-synthux-blue hover:text-blue-400' : 'bg-gray-800 text-gray-500 hover:text-gray-300'}`}
                                                         title="Snap Edits to Slices"
@@ -5145,8 +5214,6 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                         <Magnet size={12} />
                                                     </button>
                                                 </div>
-
-                                                <div className="h-6 w-px bg-gray-800 mx-1 phone:hidden"></div>
 
                                                 <div className="flex items-center gap-2 phone:flex-wrap">
                                                     <button onClick={handleApplySlicer}
@@ -5539,6 +5606,14 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                 >
                                     <Eye size={14} />
                                 </button>
+                                <button
+                                    onClick={cycleCueView}
+                                    disabled={slicePoints.length === 0 || activeTool === 'slicer'}
+                                    className={`mr-2 flex items-center gap-1 text-[10px] font-bold uppercase transition-all disabled:opacity-30 ${cueView === 'off' ? 'text-gray-500 opacity-50' : 'text-red-400'}`}
+                                    title={slicePoints.length === 0 ? 'No cue points in this file' : activeTool === 'slicer' ? 'Always shown in the Slicer' : CUE_VIEWS[cueView].title}
+                                >
+                                    <Flag size={cueView === 'small' ? 10 : 14} /> <span className="phone:hidden">Cues</span>
+                                </button>
                                 <button onClick={handleFitView} className="px-2 py-1 hover:bg-gray-800 rounded text-[10px] font-bold uppercase text-gray-400 hover:text-white flex items-center gap-1 border border-transparent hover:border-gray-700 transition-all" title="Fit All">
                                     <ArrowLeftRight size={14} /> <span className="phone:hidden">Fit View</span>
                                 </button>
@@ -5641,6 +5716,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                             }}
                                             active={activeTool === 'cutter'}
                                             isPreviewing={isPreviewingCut}
+                                            pickSlices={pickingSlices}
                                             snapPoints={slicePoints}
                                             snapToSlices={snapToSlices}
                                         />
@@ -5656,12 +5732,12 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                 maxSlices={255}
                                                 onPointsChange={() => { }}
                                                 active={false}
-                                                showAlways
+                                                view="full"
                                                 isLocked
                                             />
                                         ) : (
                                             <SlicerOverlay
-                                                points={slicePoints}
+                                                points={shownSlicePoints}
                                                 duration={editorDuration}
                                                 width={contentWidth}
                                                 height={waveHeight}
@@ -5674,7 +5750,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                 activeSliceIdx={activeSliceIdx}
                                                 onActiveSliceChange={setActiveSliceIdx}
                                                 hoveredMarkerIdx={hoveredMarkerIdx}
-                                                showAlways={showGlobalSlices}
+                                                view={pickingSlices && cueView === 'off' ? 'full' : cueView}
                                                 isLocked={isSlicerLocked}
                                             />
                                         )}
