@@ -33,6 +33,7 @@ The app opens on a hub, grouped by what you came to do:
 -   **USB transfer**: with [firmware 1.4.0](https://www.synthux.academy/firmware/spotykach/spotykach/v1.4.0) or later, reach the card while it stays in the Spotykach, through its rear USB port: the slots, `config.txt`, the card's README and `SK/project.json` (one file is at most 32 KB over USB; a project of more than about 115 samples gets a shorter `project.json`). On by default; Settings ▸ System turns it off. The card reader is faster (about 35 s per full slot over USB) and still the only route for the project copy and the SK backup; connect directly to a USB-A port, not through a hub.
 -   **Audio Processing**: drag and drop any audio format, with automatic conversion to 48 kHz stereo 32-bit float WAV.
 -   **Tape-Based Organization**: 6 color-coded tapes with 6 slots each, mirroring the hardware, with notes per tape and per project in `project.json`.
+-   **Undo on the tapes**: Ctrl+Z and Ctrl+Shift+Z, or the buttons in the header, step through the changes to the slots and the pool: moves, renames, imports, edits and deleted files. The steps last until you open another project or run *Clean Up Project*.
 -   **Device settings**: `config.txt` is kept in the project and written to the card with it.
 
 
@@ -157,7 +158,7 @@ Full detail in [docs/deployment_guidelines.md](docs/deployment_guidelines.md).
 
 - **Onboarding**: Improved first-run flow explaining projects and tapes before entering the app.
 - **Editor UX**: Clearer destructive-workflow messaging, "Done" close button, improved history panel.
-- **History & Trashcan** *(under consideration)*: Temporary trashcan for deleted files; undo and redo on the tapes and in the pool.
+- **Trashcan** *(under consideration)*: Keeps deleted files after the project closes. While it is open, undo brings them back.
 - **Right-Click Context Menu**: Quick actions (Edit, Move, Delete, Show in browser) on sample cards.
 - **SD Card: Prepare empty project**: Erase/format SD card with warnings and content comparison.
 - **Sync User Library**: Sync personal sample library to SD card *(almost done — needs final testing)*.

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { AppState } from '../types';
 import { getInitialState } from '../utils/initialState';
+import { newProjectHistory, projectEdited, projectRedone, projectUndone, type ProjectStep } from '../utils/projectHistory';
 import { getDirectoryHandle } from '../utils/storageUtils';
 import { logger } from '../utils/logger';
 import { appStorage } from '../utils/storageNamespace';
@@ -22,7 +23,25 @@ export interface RestorableHandles {
 export interface ProjectSession {
   // ── The project itself ────────────────────────────────────────────────────
   state: AppState;
+  /**
+   * Changes the project without a step to undo. A state rather than a function is
+   * another project (loaded, created, restored): undo starts over there.
+   */
   setState: Dispatch<SetStateAction<AppState>>;
+
+  // ── Undo ──────────────────────────────────────────────────────────────────
+  /**
+   * The user's change to the slots or the pool, as a step to undo. Consecutive edits
+   * with the same `group` are one step. In memory only.
+   */
+  editProject: (update: (prev: AppState) => AppState, group?: string) => void;
+  undoProject: () => void;
+  redoProject: () => void;
+  /** What undo and redo would do next. */
+  undoStep: ProjectStep | undefined;
+  redoStep: ProjectStep | undefined;
+  /** For when the steps can't be taken back any more: Cleanup removes the audio from disk. */
+  clearUndo: () => void;
 
   // ── Handles ───────────────────────────────────────────────────────────────
   workHandle: FileSystemDirectoryHandle | null;
@@ -82,7 +101,9 @@ export interface ProjectSession {
  * session's, and moving them here would just relabel the same file.
  */
 export function useProjectSession(): ProjectSession {
-  const [state, setState] = useState<AppState>(getInitialState);
+  // The project with its undo steps: each step is worked out from the change itself.
+  const [history, setHistory] = useState(() => newProjectHistory(getInitialState()));
+  const state = history.app;
   const [workHandle, setWorkHandle] = useState<FileSystemDirectoryHandle | null>(null);
   const [sdHandle, setSdHandle] = useState<FileSystemDirectoryHandle | null>(null);
   const [restorableHandles, setRestorableHandles] = useState<RestorableHandles | null>(null);
@@ -119,6 +140,17 @@ export function useProjectSession(): ProjectSession {
     }
   }, []);
 
+  const setState = useCallback((next: SetStateAction<AppState>) => setHistory(h => {
+    if (typeof next !== 'function') return newProjectHistory(next);
+    const app = next(h.app);
+    return app === h.app ? h : { ...h, app };
+  }), []);
+  const editProject = useCallback((update: (prev: AppState) => AppState, group?: string) =>
+    setHistory(h => projectEdited(h, update(h.app), group)), []);
+  const undoProject = useCallback(() => setHistory(projectUndone), []);
+  const redoProject = useCallback(() => setHistory(projectRedone), []);
+  const clearUndo = useCallback(() => setHistory(h => newProjectHistory(h.app)), []);
+
   const markSystemUpdate = useCallback(() => {
     isSystemUpdate.current = true;
   }, []);
@@ -126,7 +158,7 @@ export function useProjectSession(): ProjectSession {
   const applySystemUpdate = useCallback((next: SetStateAction<AppState>) => {
     isSystemUpdate.current = true;
     setState(next);
-  }, []);
+  }, [setState]);
 
   // Which project is current survives a reload; the project's *contents* do not,
   // and are read back off disk.
@@ -274,6 +306,12 @@ export function useProjectSession(): ProjectSession {
   return {
     state,
     setState,
+    editProject,
+    undoProject,
+    redoProject,
+    undoStep: history.past.at(-1),
+    redoStep: history.future[0],
+    clearUndo,
     workHandle,
     setWorkHandle,
     sdHandle,

@@ -923,7 +923,7 @@ const FileItem = ({
                             onDelete();
                         }}
                         className="p-1 rounded hover:bg-red-900/40 text-gray-500 hover:text-red-500 transition-colors"
-                        title="Permanently Delete"
+                        title="Delete from the project"
                     >
                         <Trash2 size={12} />
                     </button>

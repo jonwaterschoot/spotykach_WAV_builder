@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Checks for undo and redo (src/utils/history.ts): the steps of one value, and the
- * versions an editing session goes through.
+ * Checks for undo and redo: the steps of one value and the versions an editing
+ * session goes through (src/utils/history.ts), and the steps of the tapes and the
+ * pool (src/utils/projectHistory.ts).
  *
  *   node scripts/check-undo.mjs        (or: npm run check:undo)
  *
@@ -11,6 +12,7 @@
  */
 
 import { arrived, edited, newHistory, newTrail, nextStop, previousStop, redone, undone, wentBack, wentForward } from '../src/utils/history.ts';
+import { newProjectHistory, projectEdited, projectRedone, projectUndone } from '../src/utils/projectHistory.ts';
 
 let failures = 0;
 const check = (ok, label, detail = '') => {
@@ -124,6 +126,110 @@ const at = (s, want, label) => check(s.at() === want, label, `${s.at()}, want ${
     w.trail = arrived({ ...w.trail, saving: { id: 'A', history: start(), sameLook: false } }, 'D'); w.ids.add('D'); w.load(0);
     w.undo(); at(w, 'A: [0]', 'saved while looking at an older version: back to that one');
     w.undo(); at(w, 'C: [0]', 'then to the one that was current');
+}
+
+section('Tapes and pool');
+const version = id => ({ id, timestamp: 0, description: id, blob: null, duration: 1 });
+const file = (id, more = {}) => ({ id, name: id.toUpperCase(), originalName: id, versions: [version(`${id}1`)], currentVersionId: `${id}1`, isParked: true, ...more });
+/** Files a and b in Blue 1 and Red 2, c in the pool. */
+const project = () => {
+    const tape = (color, filled) => ({ color, slots: [1, 2, 3].map(id => ({ id, fileId: filled[id] ?? null })) });
+    return {
+        files: { a: file('a', { isParked: false }), b: file('b', { isParked: false }), c: file('c') },
+        tapes: { Blue: tape('Blue', { 1: 'a' }), Red: tape('Red', { 2: 'b' }) },
+        projectNotes: '', projectConfig: { mid_ch_a: 1 },
+    };
+};
+const put = (app, slots, files = {}) => {
+    const next = { ...app, files: { ...app.files }, tapes: { ...app.tapes } };
+    for (const [key, fileId] of Object.entries(slots)) {
+        const [color, id] = key.split(' ');
+        next.tapes[color] = { ...next.tapes[color], slots: next.tapes[color].slots.map(s => s.id === +id ? { ...s, fileId } : s) };
+    }
+    for (const [id, change] of Object.entries(files)) {
+        if (change) next.files[id] = { ...next.files[id], ...change }; else delete next.files[id];
+    }
+    return next;
+};
+const shown = app => `${Object.values(app.tapes).map(t => t.slots.map(s => s.fileId ?? '-').join('')).join(' ')} | ${
+    Object.values(app.files).map(f => `${f.id}${f.isParked ? '' : '*'}`).join(' ')}`;
+const START = 'a-- -b- | a* b* c';
+/** Makes one change to the starting project: its label, and that undo and redo restore both sides exactly. */
+const change = (label, slots, files) => {
+    const h = projectEdited(newProjectHistory(project()), put(project(), slots, files));
+    const after = shown(h.app);
+    const back = projectUndone(h), again = projectRedone(back);
+    check(h.past.length === 1 && h.past[0].label === label && shown(back.app) === START && shown(again.app) === after && after !== START,
+        label, `${h.past.map(s => s.label)}: ${START} > ${after} > ${shown(back.app)} > ${shown(again.app)}`);
+};
+change('Remove A from Blue 1', { 'Blue 1': null }, { a: { isParked: true } });
+change('Assign C to Blue 2', { 'Blue 2': 'c' }, { c: { isParked: false } });
+change('Assign C to Blue 1', { 'Blue 1': 'c' }, { c: { isParked: false }, a: { isParked: true } });
+change('Move A to Red 3', { 'Blue 1': null, 'Red 3': 'a' });
+change('Swap Blue 1 and Red 2', { 'Blue 1': 'b', 'Red 2': 'a' });
+change('Clear 2 slots', { 'Blue 1': null, 'Red 2': null }, { a: { isParked: true }, b: { isParked: true } });
+change('Assign 2 files', { 'Blue 2': 'c', 'Blue 3': 'c' });
+change('Move 2 files', { 'Blue 1': null, 'Red 2': null, 'Blue 2': 'a', 'Blue 3': 'b' });
+change('Delete A', { 'Blue 1': null }, { a: null });
+change('Delete 2 files', { 'Blue 1': null }, { a: null, c: null });
+change('Add D to Blue 2', { 'Blue 2': 'd' }, { d: file('d', { isParked: false }) });
+change('Add 2 files', {}, { d: file('d'), e: file('e') });
+{
+    const h = projectEdited(newProjectHistory(project()), put(project(), {}, { a: { name: 'KICK' } }));
+    check(h.past[0]?.label === 'Rename A to KICK' && projectUndone(h).app.files.a.name === 'A' && projectRedone(projectUndone(h)).app.files.a.name === 'KICK', 'Rename A to KICK');
+}
+{
+    // What the app changes on its own in between: undo leaves it alone.
+    let h = projectEdited(newProjectHistory(project()), put(project(), { 'Blue 1': null }, { a: { isParked: true } }));
+    const hashed = [{ ...version('a1'), hash: 'x' }];
+    h = { ...h, app: { ...put(h.app, {}, { a: { versions: hashed } }), projectNotes: 'typed', cardSnapshot: { slots: { Blue1: {} } }, projectConfig: { mid_ch_a: 9 } } };
+    h = projectUndone(h);
+    check(shown(h.app) === START && h.app.files.a.versions[0].hash === 'x', 'undo keeps a hash made since');
+    check(h.app.projectNotes === 'typed' && !!h.app.cardSnapshot.slots.Blue1 && h.app.projectConfig.mid_ch_a === 9, 'and the notes, the card record and the settings');
+}
+{
+    // The saves of one visit to the editor.
+    const save = (h, id, group) => projectEdited(h, put(h.app, {}, { a: { versions: [...h.app.files.a.versions, version(id)], currentVersionId: id } }), group);
+    const of = h => `${h.app.files.a.versions.map(v => v.id).join()}:${h.app.files.a.currentVersionId}`;
+    const one = save(save(newProjectHistory(project()), 'a2', 'edit:1'), 'a3', 'edit:1');
+    check(one.past.length === 1 && one.past[0].label === 'Edit A', 'one visit to the editor is one step');
+    check(of(projectUndone(one)) === 'a1,a2,a3:a1', 'undo goes back to the version before it, the saves stay in History', of(projectUndone(one)));
+    check(of(projectRedone(projectUndone(one))) === 'a1,a2,a3:a3', 'redo');
+    check(save(one, 'a4', 'edit:2').past.length === 2, 'the next visit is another step');
+
+    const backInEditor = projectEdited(one, put(one.app, {}, { a: { currentVersionId: 'a1' } }), 'edit:1');
+    check(backInEditor.past.length === 0, 'undone in the editor: nothing left to undo on the tapes');
+
+    // A project save drops the versions between the original and the current one.
+    const two = save(one, 'a4', 'edit:2');
+    const saved = { ...two, app: put(two.app, {}, { a: { versions: [version('a1'), version('a4')] } }) };
+    check(of(projectUndone(saved)) === 'a1,a3,a4:a3', 'a version dropped by a save comes back when undo needs it', of(projectUndone(saved)));
+
+    // A version moved to the pool as a file of its own.
+    const moved = projectEdited(one, put(one.app, {}, { a: { versions: [version('a1'), version('a3')] }, d: file('d') }));
+    check(moved.past.at(-1).label === 'Add D' && of(projectUndone(moved)) === 'a1,a2,a3:a3' && !projectUndone(moved).app.files.d, 'a version moved to the pool goes back in its place', of(projectUndone(moved)));
+    check(of(projectRedone(projectUndone(moved))) === 'a1,a3:a3', 'and leaves again on redo');
+}
+{
+    // An added file, edited, then the add undone and redone: with its edits.
+    let h = projectEdited(newProjectHistory(project()), put(project(), { 'Blue 2': 'd' }, { d: file('d', { isParked: false }) }));
+    h = { ...h, app: put(h.app, {}, { d: { versions: [version('d1'), version('d2')], currentVersionId: 'd2' } }) };
+    check(projectRedone(projectUndone(h)).app.files.d.currentVersionId === 'd2', 'redo brings an added file back as it was when it left');
+}
+{
+    const cut = (h, id) => projectEdited(h, put(h.app, {}, { [id]: file(id) }), 'cut:7');
+    const h = cut(cut(newProjectHistory(project()), 'd'), 'e');
+    check(h.past.length === 1 && h.past[0].label === 'Add 2 files' && shown(projectUndone(h).app) === START, 'the hits of one recording, saved in one click, are one step');
+}
+{
+    let h = projectEdited(newProjectHistory(project()), { ...put(project(), { 'Blue 1': 'd' }, { d: file('d', { isParked: false }) }), projectConfig: { mid_ch_a: 7 } });
+    check(projectUndone(h).app.projectConfig.mid_ch_a === 1 && projectRedone(projectUndone(h)).app.projectConfig.mid_ch_a === 7, "a card import's settings go along with its files");
+    h = projectUndone(h);
+    h = projectEdited(h, put(h.app, { 'Blue 3': 'c' }));
+    check(h.future.length === 0 && h.past.length === 1, 'a change after undo clears redo');
+    check(projectEdited(h, { ...h.app, projectNotes: 'x' }).past.length === 1, 'an edit that changes no slot or file is not a step');
+    for (let i = 0; i < 130; i++) h = projectEdited(h, put(h.app, { 'Blue 2': i % 2 ? 'c' : null }));
+    check(h.past.length <= 100, 'at most 100 steps', String(h.past.length));
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');

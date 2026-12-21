@@ -880,7 +880,7 @@ export const CleanupModal: React.FC<CleanupModalProps> = ({
                                         tone="red"
                                         className="min-w-0"
                                         short={<span className="text-[13px] text-red-100 font-bold">The project cannot undo this.</span>}
-                                        more={<>The project database keeps no record of what was removed. The files may still turn up in your OS Trash, but the project will not recognise or re-link them.</>}
+                                        more={<>Undo no longer reaches changes from before the cleanup either. The project database keeps no record of what was removed. The files may still turn up in your OS Trash, but the project will not recognise or re-link them.</>}
                                     />
                                 </div>
                             </div>

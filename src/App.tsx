@@ -39,7 +39,7 @@ const ConfigModal = React.lazy(() => import('./components/ConfigModal').then(m =
 const MangleMode = React.lazy(() => import('./modes/MangleMode'));
 
 // dynamic modal imports
-import { AlertTriangle, Folder, Save, Loader, Download, Upload, HelpCircle, FilePlus, Settings, StickyNote, ScrollText, ChevronDown, ChevronLeft, X, FileText, Package, Copy, Newspaper, Trash2, Usb } from 'lucide-react';
+import { AlertTriangle, Folder, Save, Loader, Download, Upload, HelpCircle, FilePlus, Settings, StickyNote, ScrollText, ChevronDown, ChevronLeft, X, FileText, Package, Copy, Newspaper, Trash2, Undo2, Redo2, Usb } from 'lucide-react';
 import { RiSdCardMiniLine } from 'react-icons/ri';
 
 import { ProjectNameModal } from './components/modals/ProjectNameModal';
@@ -71,6 +71,7 @@ import { hydratePreset, missingAssetCount, writeToSD, type PresetProgress } from
 import { collapseVersionHistoryOnSave } from './utils/versionHistory';
 import { useProjectSession } from './session/ProjectSession';
 import { useEscapeLayer } from './shell/escapeStack';
+import { useGesture, useUndoKeys } from './utils/useUndoKeys';
 import { appStorage } from './utils/storageNamespace';
 import { LIBRARY_DIR, folderHandle, libraryKey, libraryPath, matchFolderCase, walkLibrary } from './utils/libraryFolder';
 import { useUsbTransferEnabled } from './lib/usb/flag';
@@ -130,6 +131,7 @@ function App({ onExitToHub }: AppProps) {
   // V4_PERVAK.md, Appendix C.3.
   const {
     state, setState,
+    editProject, undoProject, redoProject, undoStep, redoStep, clearUndo,
     workHandle, setWorkHandle,
     sdHandle, setSdHandle: setBackupHandle,
     projectRootHandleRef,
@@ -225,8 +227,12 @@ function App({ onExitToHub }: AppProps) {
 
   // General UI
   const [toasts, setToasts] = useState<ToastData[]>([]);
-  const showToast = useCallback((msg: string, type: ToastType = 'success') => {
-    setToasts(prev => [...prev, { id: Date.now().toString() + Math.random(), msg, type }]);
+  /** `replaces`: a message with the same key makes way for this one. */
+  const showToast = useCallback((msg: string, type: ToastType = 'success', replaces = '') => {
+    setToasts(prev => [
+      ...prev.filter(t => !replaces || !t.id.startsWith(`${replaces}:`)),
+      { id: `${replaces}:${Date.now()}${Math.random()}`, msg, type },
+    ]);
     // Map ToastType to LogLevel
     const level = type === 'error' ? 'error' : (type === 'warning' ? 'warn' : 'info');
     logger[level](msg);
@@ -1477,6 +1483,7 @@ function App({ onExitToHub }: AppProps) {
       });
 
       setState(prev => ({ ...prev, files: newFiles }));
+      clearUndo(); // the audio of deleted files leaves the disk next
 
       // Clean up orphaned disk assets if we're working locally
       if (workHandle && currentProjectName) {
@@ -2267,7 +2274,7 @@ function App({ onExitToHub }: AppProps) {
   }
 
   const handleResolveKeep = (identity: string, keepLocation: { slotId: number, color: TapeColor, fileId: string }) => {
-    setState(prev => {
+    editProject(prev => {
       const nextTapes = { ...prev.tapes };
 
       // Iterate all tapes to find occurrences that match this identity
@@ -2299,7 +2306,7 @@ function App({ onExitToHub }: AppProps) {
   };
 
   const handleResolveUnique = (identity: string) => {
-    setState(prev => {
+    editProject(prev => {
       const locations = duplicatesMap.get(identity);
       if (!locations || locations.length < 2) return prev;
 
@@ -2627,7 +2634,7 @@ function App({ onExitToHub }: AppProps) {
 
   // Rename File Handler
   const handleRenameFile = (fileId: string, newName: string) => {
-    setState(prev => {
+    editProject(prev => {
       const file = prev.files[fileId];
       if (!file) return prev;
       return {
@@ -2663,7 +2670,7 @@ function App({ onExitToHub }: AppProps) {
       processing
     };
 
-    setState(prev => ({
+    editProject(prev => ({
       ...prev,
       files: {
         ...prev.files,
@@ -2673,7 +2680,7 @@ function App({ onExitToHub }: AppProps) {
           versions: [...prev.files[fileId].versions, version]
         }
       }
-    }));
+    }), editorVisit());
     console.log(`[handleSaveFile] Setting hasUnsavedChanges=true, isEditorDirty=false`);
     setHasUnsavedChanges(true);
     setIsEditorDirty(false);
@@ -2709,7 +2716,7 @@ function App({ onExitToHub }: AppProps) {
     };
 
     // 4. Update State
-    setState(prev => {
+    editProject(prev => {
       // a. Add new file
       const updatedFiles = { ...prev.files, [newFileId]: newFile };
 
@@ -2769,7 +2776,7 @@ function App({ onExitToHub }: AppProps) {
      * pending edit to the file you were still editing. The note carries the source's
      * own current audio, so the history says what happened and the file is untouched.
      */
-    setState(prev => {
+    editProject(prev => {
       const source = prev.files[activeFileId];
       if (!source) return prev;
 
@@ -2807,7 +2814,7 @@ function App({ onExitToHub }: AppProps) {
   const handleDeleteVersion = (versionId: string) => {
     if (!activeFileId) return;
 
-    setState(prev => {
+    editProject(prev => {
       const file = prev.files[activeFileId];
       if (!file) return prev;
       if (file.versions.length <= 1) return prev; // Keep at least one
@@ -2831,13 +2838,13 @@ function App({ onExitToHub }: AppProps) {
           }
         }
       };
-    });
+    }, editorVisit());
     setHasUnsavedChanges(true);
   };
 
   const handleAssignVersion = (versionId: string, quiet = false) => {
     if (!activeFileId) return;
-    setState(prev => ({
+    editProject(prev => ({
       ...prev,
       files: {
         ...prev.files,
@@ -2846,7 +2853,7 @@ function App({ onExitToHub }: AppProps) {
           currentVersionId: versionId
         }
       }
-    }));
+    }), editorVisit());
     setHasUnsavedChanges(true);
     if (!quiet) showToast("Version Assigned to Slot 🫡", "success");
   };
@@ -2883,7 +2890,7 @@ function App({ onExitToHub }: AppProps) {
       isParked: true
     };
 
-    setState(prev => {
+    editProject(prev => {
       const currentFile = prev.files[activeFileId];
       const newVersions = currentFile.versions.filter(v => v.id !== versionId);
       let newCurrentId = currentFile.currentVersionId;
@@ -3450,6 +3457,34 @@ function App({ onExitToHub }: AppProps) {
     }
   }, [showEditor, stopGlobalPlayer]);
 
+  // ─── Undo ───
+  // The slots and the pool. The editor and the mangler have their own while they are open.
+  const gesture = useGesture();
+  /** The saves of one visit to the editor are one step here. */
+  const editorVisits = useRef(0);
+  useEffect(() => { editorVisits.current++; }, [activeFileId]);
+  const editorVisit = () => `edit:${editorVisits.current}`;
+
+  /** Something lies over the tapes. The sample browser and the project notes float beside them. */
+  const tapesCovered = [
+    showEditor, showMangler, recordFrom, isProcessing, transfer.job, isWelcomeActive && !workHandle,
+    confirmAction, projectNameModal, syncModalState, bulkConflictState, missingFilesWarning, routeDialog,
+    showBrowserChoiceModal, showDuplicateModal, showLibraryManager, showLibrarySyncModal, showProjectManager,
+    showPresetsPanel, showConfigModal, showCleanupModal, showSettings, showWorkspaceBackup, showExport,
+    showExportProgress, showNews, showAboutHelp, isLogModalOpen,
+  ].some(Boolean);
+  const stepProject = (back: boolean, held = false) => {
+    const step = back ? undoStep : redoStep;
+    // A held key stops after one: a step can be a whole import.
+    if (!step || held || tapesCovered) return;
+    if (back) undoProject(); else redoProject();
+    // With one tape on screen, go to the one that changes.
+    const slot = step.slots.find(s => back ? s.before : s.after) ?? step.slots[0];
+    if (viewMode === 'single' && slot && !step.slots.some(s => s.color === currentTapeColor)) setCurrentTapeColor(slot.color);
+    showToast(`${back ? 'Undone' : 'Redone'}: ${step.label}`, 'info', 'undo');
+  };
+  useUndoKeys(held => stepProject(true, held), held => stepProject(false, held), !tapesCovered);
+
   // Helper for IDs (Safe for non-secure contexts like local network dev)
   const generateId = () => {
     if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -3507,7 +3542,7 @@ function App({ onExitToHub }: AppProps) {
         isParked: false // It's assigned immediately
       };
 
-      setState(prev => ({
+      editProject(prev => ({
         ...prev,
         files: { ...prev.files, [fileId]: newFile },
         tapes: {
@@ -3536,7 +3571,7 @@ function App({ onExitToHub }: AppProps) {
   const handleSlotDropInternal = (targetSlotId: number, fileId: string, source: string, isDuplicate: boolean = false, targetColor: TapeColor = currentTapeColor, sourceSlotId?: number, sourceSlotColor?: TapeColor) => {
     // source is 'browser' or 'slot'
 
-    setState(prev => {
+    editProject(prev => {
       const nextFiles = { ...prev.files };
       const nextTapes = { ...prev.tapes };
 
@@ -3693,7 +3728,7 @@ function App({ onExitToHub }: AppProps) {
         });
 
         if (usedInSlots) {
-          setState(prev => ({
+          editProject(prev => ({
             ...prev,
             files: {
               ...prev.files,
@@ -3718,7 +3753,7 @@ function App({ onExitToHub }: AppProps) {
       title: "Unassign Multiple Files",
       message: `Remove ${assignedIds.length} files from all assigned slots? They will remain in the unassigned pool.`,
       onConfirm: () => {
-        setState(prev => {
+        editProject(prev => {
           const newTapes = { ...prev.tapes };
           const newFiles = { ...prev.files };
           let count = 0;
@@ -3751,130 +3786,38 @@ function App({ onExitToHub }: AppProps) {
     });
   };
 
-  const onDeleteFile = (fileId: string) => {
-    const file = state.files[fileId];
-    if (!file) return;
-
-    // Check if used in any slots for the message
-    let usedInSlots = false;
-    (Object.values(state.tapes) as any[]).forEach(tape => {
-      if (tape.slots.some((s: any) => s.fileId === fileId)) {
-        usedInSlots = true;
-      }
-    });
-
-    const message = usedInSlots
-      ? "This will remove it from all assigned slots and the project."
-      : "This will permanently remove it from the project.";
+  const onDeleteFiles = (fileIds: string[]) => {
+    const ids = new Set(fileIds.filter(id => state.files[id]));
+    if (ids.size === 0) return;
+    const what = ids.size === 1 ? `"${state.files[[...ids][0]].name}"` : `${ids.size} files`;
+    const inSlots = Object.values(state.tapes).some(tape => tape.slots.some(s => s.fileId && ids.has(s.fileId)));
 
     setConfirmAction({
-      title: `Permanently delete "${file.name}"?`,
-      message: message,
+      title: `Delete ${what}?`,
+      message: (
+        <>
+          <p>This removes {ids.size === 1 ? 'it' : 'them'} from the project{inSlots ? ' and its slots' : ''}.</p>
+          <p className="text-sm text-gray-400">Undo (Ctrl+Z) brings {ids.size === 1 ? 'it' : 'them'} back while this project is open.</p>
+        </>
+      ),
       isDestructive: true,
-      confirmLabel: "Delete Forever",
+      confirmLabel: 'Delete',
       onConfirm: () => {
-        // 1. Remove from all slots
-        const newTapes = { ...state.tapes };
-        let usedInSlots = false;
-
-        (Object.keys(newTapes) as TapeColor[]).forEach(color => {
-          const tape = newTapes[color];
-          if (tape.slots.some(s => s.fileId === fileId)) {
-            newTapes[color] = {
-              ...tape,
-              slots: tape.slots.map(s => s.fileId === fileId ? { ...s, fileId: null } : s)
-            };
-            usedInSlots = true;
-          }
-        });
-
-        // 2. Remove from files
-        const newFiles = { ...state.files };
-        delete newFiles[fileId];
-
-        setState(prev => ({
+        editProject(prev => ({
           ...prev,
-          files: newFiles,
-          tapes: usedInSlots ? newTapes : prev.tapes
+          files: Object.fromEntries(Object.entries(prev.files).filter(([id]) => !ids.has(id))),
+          tapes: Object.fromEntries(Object.entries(prev.tapes).map(([color, tape]) => [color, {
+            ...tape, slots: tape.slots.map(s => s.fileId && ids.has(s.fileId) ? { ...s, fileId: null } : s),
+          }])) as AppState['tapes'],
         }));
-
-        if (activeFileId === fileId) {
-          // If the deleted file was the one currently active in the editor, close the editor.
-          setActiveSlotId(null);
-        }
+        // The editor closes when its file is deleted.
+        if (activeFileId && ids.has(activeFileId)) setActiveSlotId(null);
         setConfirmAction(null);
-        showToast("File permanently deleted", "success");
+        showToast(`Deleted ${what}`, 'success');
       }
     });
   };
-
-  const onBulkDeleteFiles = (fileIds: string[]) => {
-    if (fileIds.length === 0) return;
-
-    // Check if any of these are used in slots
-    let usedInSlotsCount = 0;
-    const fileIdSet = new Set(fileIds);
-
-    (Object.values(state.tapes) as any[]).forEach(tape => {
-      tape.slots.forEach((s: any) => {
-        if (s.fileId && fileIdSet.has(s.fileId)) {
-          usedInSlotsCount++;
-        }
-      });
-    });
-
-    const isPlural = fileIds.length > 1;
-    const title = isPlural 
-      ? `Permanently delete ${fileIds.length} samples?`
-      : `Permanently delete "${state.files[fileIds[0]]?.name}"?`;
-
-    const message = usedInSlotsCount > 0
-      ? `This will remove ${isPlural ? 'them' : 'it'} from all assigned slots and the project.`
-      : `This will permanently remove ${isPlural ? 'them' : 'it'} from the project.`;
-
-    setConfirmAction({
-      title,
-      message,
-      isDestructive: true,
-      confirmLabel: isPlural ? "Delete Samples" : "Delete Forever",
-      onConfirm: () => {
-        // 1. Remove from all slots
-        const newTapes = { ...state.tapes };
-        let anyUsed = false;
-
-        (Object.keys(newTapes) as TapeColor[]).forEach(color => {
-          const tape = newTapes[color];
-          if (tape.slots.some(s => s.fileId && fileIdSet.has(s.fileId))) {
-            newTapes[color] = {
-              ...tape,
-              slots: tape.slots.map(s => s.fileId && fileIdSet.has(s.fileId) ? { ...s, fileId: null } : s)
-            };
-            anyUsed = true;
-          }
-        });
-
-        // 2. Remove from files
-        const newFiles = { ...state.files };
-        fileIds.forEach(id => {
-          delete newFiles[id];
-        });
-
-        setState(prev => ({
-          ...prev,
-          files: newFiles,
-          tapes: anyUsed ? newTapes : prev.tapes
-        }));
-
-        // 3. Close editor if any of the deleted files were active
-        if (activeFileId && fileIdSet.has(activeFileId)) {
-          setActiveSlotId(null);
-        }
-
-        setConfirmAction(null);
-        showToast(isPlural ? `${fileIds.length} files deleted` : "File deleted", "success");
-      }
-    });
-  };
+  const onDeleteFile = (fileId: string) => onDeleteFiles([fileId]);
 
   const handleSlotClick = (id: number) => {
     const currentTape = state.tapes[currentTapeColor];
@@ -3890,7 +3833,7 @@ function App({ onExitToHub }: AppProps) {
 
 
   const handleTapeDrop = (color: TapeColor, fileId: string, source: string, isDuplicate: boolean) => {
-    setState(prev => {
+    editProject(prev => {
       const nextFiles = { ...prev.files };
       const nextTapes = { ...prev.tapes };
       const targetTape = nextTapes[color];
@@ -3940,7 +3883,7 @@ function App({ onExitToHub }: AppProps) {
 
   // Handle Drop on "View All" Icon (Auto-Fill first free slot)
   const handleDropOnViewAll = (fileId: string, source: string, isDuplicate: boolean) => {
-    setState(prev => {
+    editProject(prev => {
       const nextFiles = { ...prev.files };
       const nextTapes = { ...prev.tapes };
 
@@ -4071,7 +4014,7 @@ function App({ onExitToHub }: AppProps) {
     }
 
     // Execution Mode
-    setState(prev => {
+    editProject(prev => {
       const nextFiles = { ...prev.files };
       const nextTapes = { ...prev.tapes };
 
@@ -4283,7 +4226,7 @@ function App({ onExitToHub }: AppProps) {
     });
 
     // Update State
-    setState(prev => ({ ...prev, files: nextFiles, tapes: nextTapes }));
+    editProject(prev => ({ ...prev, files: nextFiles, tapes: nextTapes }));
 
     // Show Feedback
     if (leftovers.length > 0) {
@@ -4303,7 +4246,7 @@ function App({ onExitToHub }: AppProps) {
 
 
   const handleRemoveFromTape = (slotId: number, color?: TapeColor) => {
-    setState(prev => {
+    editProject(prev => {
       const nextTapes = { ...prev.tapes };
 
       // Determine Target Tape (Use arg if provided, otherwise default to current or search?)
@@ -4632,7 +4575,7 @@ function App({ onExitToHub }: AppProps) {
         sourceSamplePath: url
       };
 
-      setState(prev => {
+      editProject(prev => {
         const nextFiles = { ...prev.files, [fileId]: newFile };
 
         if (slotTarget !== null) {
@@ -4736,7 +4679,7 @@ function App({ onExitToHub }: AppProps) {
 
       // ─── Phase 2: Assignment ───
       if (target === 'pool') {
-        setState(prev => ({ ...prev, files: nextFiles }));
+        editProject(prev => ({ ...prev, files: nextFiles }));
         showToast(`Added ${newFileIds.length} sample(s) to pool`, 'success');
       } else {
         const nextTapes = { ...state.tapes };
@@ -4777,7 +4720,7 @@ function App({ onExitToHub }: AppProps) {
           }
         }
 
-        setState(prev => ({ ...prev, files: nextFiles, tapes: nextTapes }));
+        editProject(prev => ({ ...prev, files: nextFiles, tapes: nextTapes }));
         showToast(`Imported ${newFileIds.length} sample(s). Assigned ${assignedCount} to slots.`, 'success');
       }
 
@@ -4833,7 +4776,7 @@ function App({ onExitToHub }: AppProps) {
   const handleManglerAdd = (files: FileRecord[]) => {
     if (files.length === 0) return;
     const target = manglerTarget;
-    setState(prev => {
+    editProject(prev => {
       const nextFiles = { ...prev.files };
       for (const f of files) nextFiles[f.id] = f;
       if (!target) return { ...prev, files: nextFiles };
@@ -4935,7 +4878,7 @@ function App({ onExitToHub }: AppProps) {
     }
     const file = fileFromCut(cut, 'project', false);
     const keep = keepReplacedFile;
-    setState(prev => {
+    editProject(prev => {
       const files = { ...prev.files, [file.id]: file };
       if (files[from.fileId] && !usedInAnotherSlot(prev.tapes, from)) {
         if (keep) files[from.fileId] = { ...files[from.fileId], isParked: true };
@@ -4947,7 +4890,7 @@ function App({ onExitToHub }: AppProps) {
         files,
         tapes: { ...prev.tapes, [from.color]: { ...tape, slots: tape.slots.map(s => s.id === from.slotId ? { ...s, fileId: file.id } : s) } },
       };
-    });
+    }, `cut:${gesture.current}`);
     return `${from.color} tape, slot ${from.slotId}`;
   };
 
@@ -4961,7 +4904,7 @@ function App({ onExitToHub }: AppProps) {
     }
     if (targetId === 'pool') {
       const file = fileFromCut(cut, 'project', true);
-      setState(prev => ({ ...prev, files: { ...prev.files, [file.id]: file } }));
+      editProject(prev => ({ ...prev, files: { ...prev.files, [file.id]: file } }), `cut:${gesture.current}`);
       return 'Project Pool';
     }
     const slotId = targetId === 'slot' ? recordFromSlotId : nextEmptySlot(recordFromSlotId);
@@ -4969,7 +4912,7 @@ function App({ onExitToHub }: AppProps) {
     const file = fileFromCut(cut, 'project', false);
     const color = recordTape;
     recordClaimed.current.add(`${color}:${slotId}`);
-    setState(prev => {
+    editProject(prev => {
       const tape = prev.tapes[color];
       // Filled since the click: keep the cut in the pool rather than replace a file.
       if (tape.slots.find(s => s.id === slotId)?.fileId) {
@@ -4980,7 +4923,7 @@ function App({ onExitToHub }: AppProps) {
         files: { ...prev.files, [file.id]: file },
         tapes: { ...prev.tapes, [color]: { ...tape, slots: tape.slots.map(s => s.id === slotId ? { ...s, fileId: file.id } : s) } },
       };
-    });
+    }, `cut:${gesture.current}`);
     return `${color} tape, slot ${slotId}`;
   };
 
@@ -5205,7 +5148,7 @@ function App({ onExitToHub }: AppProps) {
           // Though exportSDStructure uses projectState (shallow clone of current state), 
           // we'll update it here to be sure. Counts as an unsaved change: the project on
           // disk doesn't have what came from the card yet.
-          setState(newState);
+          editProject(() => newState);
         }
 
         // ─── PHASE B: EXPORT / BUILD (Write to SD) ───
@@ -5514,6 +5457,28 @@ function App({ onExitToHub }: AppProps) {
                 )}
                 <div className="h-5 w-px bg-gray-800 mx-0.5" />
 
+                {/* Undo and redo of the slots and the pool */}
+                <div className="flex items-center">
+                  <button
+                    onClick={() => stepProject(true)}
+                    disabled={!undoStep}
+                    aria-label="Undo on the tapes"
+                    title={undoStep ? `Undo: ${undoStep.label} (Ctrl+Z)` : 'Nothing to undo on the tapes'}
+                    className="p-1.5 rounded-md text-gray-400 hover:text-white hover:bg-white/5 transition-colors disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-gray-400"
+                  >
+                    <Undo2 size={15} />
+                  </button>
+                  <button
+                    onClick={() => stepProject(false)}
+                    disabled={!redoStep}
+                    aria-label="Redo on the tapes"
+                    title={redoStep ? `Redo: ${redoStep.label} (Ctrl+Shift+Z)` : 'Nothing to redo on the tapes'}
+                    className="p-1.5 rounded-md text-gray-400 hover:text-white hover:bg-white/5 transition-colors disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-gray-400"
+                  >
+                    <Redo2 size={15} />
+                  </button>
+                </div>
+
                 {/* Save */}
                 <button
                   onClick={handleSaveProject}
@@ -5664,7 +5629,7 @@ function App({ onExitToHub }: AppProps) {
                 onUnassignFile={onUnassignFile}
                 onBulkUnassign={handleBulkUnassign}
                 onDeleteFile={onDeleteFile}
-                onBulkDeleteFiles={onBulkDeleteFiles}
+                onBulkDeleteFiles={onDeleteFiles}
                 onFillFreeSlots={handleFillAllFreeSlots}
                 onRenameFile={handleRenameFile}
                 onRecord={() => openRecorder({ kind: 'pool' })}
@@ -6665,7 +6630,7 @@ function App({ onExitToHub }: AppProps) {
         projectName={currentProjectName}
         onResolve={(action, ids) => {
           if (action === 'remove') {
-            setState((prev: AppState) => {
+            editProject((prev: AppState) => {
               const next = { ...prev, files: { ...prev.files } };
               ids.forEach(id => delete next.files[id]);
               // Also clear from tapes

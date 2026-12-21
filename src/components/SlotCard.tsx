@@ -383,7 +383,7 @@ export const SlotCard = ({ slot, fileRecord, tapeColor, isActive, onClick, onDro
                                 onDelete?.();
                             }}
                             className="p-2 hover:bg-red-500/20 text-gray-500 hover:text-red-500 rounded transition-colors"
-                            title="Permanently Delete File"
+                            title="Delete from the project"
                         >
                             <Trash2 size={14} />
                         </button>

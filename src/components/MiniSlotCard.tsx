@@ -287,7 +287,7 @@ export const MiniSlotCard = ({ slot, fileRecord, tapeColor, onRemove, onDelete, 
                                             onDelete();
                                         }}
                                         className="p-1 rounded-full bg-black/60 hover:bg-red-500 text-gray-400 hover:text-white transition-colors"
-                                        title="Delete Permanently"
+                                        title="Delete from the project"
                                     >
                                         <Trash2 size={10} />
                                     </button>
