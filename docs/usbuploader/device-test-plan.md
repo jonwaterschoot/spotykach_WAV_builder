@@ -2,7 +2,7 @@
 
 Round 1 tests the `feat/usb-transfer` branch after the switch to `@synthuxacademy/spotykach-transfer` (commit `e1696e7`). Write the result after each step: ok, or what happened.
 
-**Current round:** [Round 3](#round-3-firmware-141-and-spotykach-transfer-131), firmware 1.4.1 with `spotykach-transfer` 1.3.1. Rounds 1 and 2 (Oct 13, beta firmware) stay below for their results.
+**Current round:** [Round 4](#round-4-firmware-142-and-spotykach-transfer-132), firmware 1.4.2 with `spotykach-transfer` 1.3.2. Rounds 1 and 2 (Oct 13, beta firmware) and 3 (Nov 25, firmware 1.4.1) stay below for their results.
 
 ## Builds
 
@@ -272,3 +272,30 @@ Log
   - Nothing on screen said the file waits for a power cycle, and leaving USB mode reads like it should apply it. After a write, a note stays under the USB status, through Disconnect, until the next USB action.
   - Also: the open diagnostics view showed "diagnostics copied" as its last line, with the time counting up. That line is now added only when copying.
 - **G (Linux): not run**, the test laptop is broken. The `dialout` fix has one user's report that it works on their machine; that stands in for G26–G28 for now.
+
+## Round 4: firmware 1.4.2 and spotykach-transfer 1.3.2
+
+| What | Build | Where |
+| --- | --- | --- |
+| Firmware | `v1.4.2` | `spotykach_1.4.2.bin` on the [release page](https://github.com/Synthux-Academy/Spotykach/releases/tag/v1.4.2) |
+| WAV Builder | branch `chore/spotykach-transfer-1.3.2` | `npm run dev`, `http://localhost:5173/` in Chrome or Edge |
+
+Before starting: back up the SD card's `SK` folder, close any DAW, use a direct USB-A port.
+
+### H. Windows 11
+
+29. Connect, then Copy diagnostics. HELLO reports **1.4.2**, and each `serial connect` or `serial disconnect` event shows **once**.
+30. Pull the cable while connected, plug it back in and connect again: it works, and the diagnostics name each step.
+31. Push a file, push again (skipped), download, delete, and read and write `config.txt`.
+32. Cue points, over USB. Put a sample with one slice marker at 0 in a slot, and a sliced sample in another. Build, disconnect, connect and open Import / Build again: both slots are in sync and nothing is sent.
+33. A card WAV Builder 4.7.0 wrote, with a lone marker at 0 in one slot: that slot is written once more, then stays in sync. No conflict.
+34. The sliced sample from step 32 plays the same slices as in Studio, with Cue points on Snap.
+35. The firmware texts say 1.4.2 and the link opens the 1.4.2 page: Settings ▸ System ▸ USB transfer, the card route info, Help ▸ USB Transfer.
+
+### I. macOS, one person with a Mac
+
+36. Connect with one click and send Copy diagnostics. If it connects in about 3 s with "no answer to the first HELLO … reopening the port", `withHelloRetry` in `usbSession.ts` can go. A first HELLO that is answered right away says nothing about it: disconnect, unplug, and try again.
+
+### Results, round 4
+
+- Not run yet.

@@ -4,10 +4,10 @@ The protocol code is the npm package [`@synthuxacademy/spotykach-transfer`](http
 
 | | |
 | --- | --- |
-| Package | `1.3.1`, pinned exactly in `package.json`, with `usb-transfer` 1.1.0. The first on `usb-transfer` (1.3.0 dropped `fresh`, fixed in [Spotykach #22](https://github.com/Synthux-Academy/Spotykach/pull/22)) |
-| Tested on | Windows 11 (Nov 25, firmware 1.4.1). Linux: not tested here, one user reports the `dialout` fix works. macOS: not tested, assumed to work unless reported |
+| Package | `1.3.2` (Dec 21), pinned exactly in `package.json`, with `usb-transfer` 1.3.0: the macOS first-HELLO reopen and the serial plug and unplug lines, both ours ([#2](https://github.com/Synthux-Academy/usb-transfer/pull/2), [#3](https://github.com/Synthux-Academy/usb-transfer/pull/3)) |
+| Tested on | 1.3.2: local checks only, not on a device yet ([round 4](../../../docs/usbuploader/device-test-plan.md#round-4-firmware-142-and-spotykach-transfer-132)). 1.3.1: Windows 11 (Nov 25, firmware 1.4.1). Linux: not tested here, one user reports the `dialout` fix works. macOS: not tested, assumed to work unless reported |
 | Protocol | 1.x (the package's major version follows it; `connect()` refuses another major) |
-| Firmware | 1.4.0 or later. [1.4.1](https://github.com/Synthux-Academy/Spotykach/releases/tag/v1.4.1) (Nov 25) is the first on `usb-transfer` on the device side too ([Spotykach #21](https://github.com/Synthux-Academy/Spotykach/pull/21)) |
+| Firmware | 1.4.0 or later. [1.4.1](https://github.com/Synthux-Academy/Spotykach/releases/tag/v1.4.1) (Nov 25) is the first on `usb-transfer` on the device side too ([Spotykach #21](https://github.com/Synthux-Academy/Spotykach/pull/21)). [1.4.2](https://github.com/Synthux-Academy/Spotykach/releases/tag/v1.4.2) (Dec 21) lists only the cue points it slices by ([Spotykach #27](https://github.com/Synthux-Academy/Spotykach/pull/27)) |
 
 The pin is exact so that a new package version comes in only through a deliberate bump, with the checks below. `npm update` doesn't move it.
 
@@ -17,8 +17,8 @@ The pin is exact so that a new package version comes in only through a deliberat
 - Frames (12-byte header, CRC32), the base commands and statuses, the error classes
 - The SysEx switch over Web MIDI, with time limits on MIDI access and opening
 - Finding the granted port, waiting for the new one, the port picker, opening with retries (24 attempts for a fresh port on Linux, past ModemManager)
-- HELLO and the protocol check, keep-alive, retries after a lost or broken frame
-- The `onStep` lines, and `defineDevice(spec)`: a device brings its USB IDs, MIDI name, magic, status texts and `Link` subclass
+- HELLO and the protocol check, keep-alive, retries after a lost or broken frame. A fresh port that doesn't answer the first HELLO within 1 s is reopened and asked again
+- The `onStep` lines, serial plug and unplug events included, and `defineDevice(spec)`: a device brings its USB IDs, MIDI name, magic, status texts and `Link` subclass
 
 **`spotykach-transfer`**: what is Spotykach's own.
 - `DEVICE` (`0483:5740`, `"SK"`, protocol 1.2) and `SkLink`: LIST, upload, download, remove, `config.txt`, small text files
@@ -40,10 +40,11 @@ The pin is exact so that a new package version comes in only through a deliberat
 
 | | Where it lives | Stays? |
 | --- | --- | --- |
-| macOS HELLO retry: a second plain `connect()` when the first HELLO goes unanswered (`withHelloRetry` in `usbSession.ts`) | here | No: proposed for `usb-transfer`'s `handshake()`. Remove ours once that is published and tested on a Mac. [Proposal](../../../docs/usbuploader/debugging_mac_first_hello.md#proposal-for-the-package) |
+| macOS HELLO retry: a second plain `connect()` when the first HELLO goes unanswered (`withHelloRetry` in `usbSession.ts`) | here | No: `usb-transfer` 1.3.0 does it in `handshake()`. Remove ours once a Mac has connected that way. [Proposal](../../../docs/usbuploader/debugging_mac_first_hello.md#proposal-for-the-package) |
 | Alignment check: removed Nov 25. Firmware 1.4.0 and later read misaligned audio safely, and USB uploads need 1.4.0. Only a card that later goes into a 1.3.x Spotykach could still hit it, with a file WAV Builder didn't export | — | Not needed |
 | `ICMT` tail read, for our id and hash in files from 4.1.3 and earlier | here | Yes: `ICMT` is WAV Builder's own |
-| Diagnostics: the trace, step names matched from `onStep` text, serial plug and unplug events, "Copy diagnostics" | here | Yes. The plug and unplug lines could also go upstream as `onStep` lines (optional) |
+| Cue points: only the ones the device keeps go into a slot file (`slotCueFrames` in `slotFile.ts`). A cue less than 1 ms from the previous one or from the end is left out, and so is a lone cue. Firmware 1.4.2 doesn't count those in LIST, and our card snapshot compares that count | here | Yes: `encodeWav` writes every cue it gets |
+| Diagnostics: the trace, step names matched from `onStep` text, "Copy diagnostics" | here | Yes |
 
 Uploads take files WAV Builder already encoded, with our `ICMT` (id, hash) before the audio. The package's `checkUploadable` checks format, length and cue count.
 

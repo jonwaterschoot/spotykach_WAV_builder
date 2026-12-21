@@ -10,13 +10,16 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
   - [ ] Linux: not run, the test laptop broke. One user reports the `dialout` fix works for them. Still open if a machine turns up: first **without** `dialout` (error names it, `UsbLinuxHelp` shows, its command and restart connect), then a first connect right after the switch (the ModemManager wait).
   - macOS: not tested, assumed to work unless reported
 - [ ] Bay Mud: Edge connects, his Chrome never gets MIDI access. Next: a Chrome Guest window. → [debugging_serialnotstarting.md](docs/usbuploader/debugging_serialnotstarting.md#round-3-bay-mud-oct-28)
-- [ ] Upstream PRs to `usb-transfer`: both merged, on npm as 1.3.0 (Dec 14). The steps below are still to do here.
+- [ ] `spotykach-transfer` 1.3.2 with `usb-transfer` 1.3.0 (Dec 21), and firmware [1.4.2](https://github.com/Synthux-Academy/Spotykach/releases/tag/v1.4.2). Done on `chore/spotykach-transfer-1.3.2`, not tested on a device. → [device-test-plan.md, round 4](docs/usbuploader/device-test-plan.md#round-4-firmware-142-and-spotykach-transfer-132)
+  - [ ] Windows 11: steps 29 to 35.
+  - [ ] Fixed for 1.4.2: a slot with a lone slice marker at 0, or a marker less than 1 ms from the end, showed as changed and was sent again on every sync. 1.4.2 doesn't list those cue points, so slot files no longer carry them. Such a slot is written once more after the update. Steps 32 to 34.
+- [ ] Upstream PRs to `usb-transfer`: both merged, on npm as 1.3.0 (Dec 14), in here through `spotykach-transfer` 1.3.2.
   - [x] [#2](https://github.com/Synthux-Academy/usb-transfer/pull/2) macOS first HELLO: a ~1 s first try, then a reopen in `handshake()`. CI passes. → [debugging_mac_first_hello.md](docs/usbuploader/debugging_mac_first_hello.md#proposal-for-the-package)
   - [x] [#3](https://github.com/Synthux-Academy/usb-transfer/pull/3) serial plug and unplug events as `onStep` lines in `connect()`. Optional. CI passes.
-  - [ ] Update: `spotykach-transfer` takes `usb-transfer` `^1.1.0`, so `npm update @synthuxacademy/usb-transfer` here picks it up without a new `spotykach-transfer`. Check `package-lock.json` shows the new version, then `npm run check:wav`.
-  - [ ] After #3 is in: remove `withSerialEvents` in [usbSession.ts](src/lib/usb/usbSession.ts), or every event shows twice in diagnostics.
-  - [ ] After #2 is in: ask a Mac user to connect once, first click, and send Copy diagnostics. If it connects in about 3 s with "no answer to the first HELLO … reopening the port", remove `withHelloRetry` in [usbSession.ts](src/lib/usb/usbSession.ts). Don't rename "no serial port granted…" upstream, our step pattern matches it.
-  - [ ] Ask Vlad to bump the `lib/usb-transfer` submodule in Spotykach, so the Manager page gets both too.
+  - [x] `package-lock.json` has 1.3.0, and `npm run check:wav` passes.
+  - [x] `withSerialEvents` removed from [usbSession.ts](src/lib/usb/usbSession.ts): the package logs the events now.
+  - [ ] Ask a Mac user to connect once, first click, and send Copy diagnostics. If it connects in about 3 s with "no answer to the first HELLO … reopening the port", remove `withHelloRetry` in [usbSession.ts](src/lib/usb/usbSession.ts). Don't rename "no serial port granted…" upstream, our step pattern matches it.
+  - [x] The `lib/usb-transfer` submodule in Spotykach is on 1.3.0 since firmware 1.4.2, so the Manager page has both too.
   - [x] Not proposed: a 4-byte alignment check in `spotykach-transfer`'s `checkUploadable`. Firmware 1.4.0 and later play misaligned audio (`Card::_read_from`), and USB uploads need 1.4.0. Ours in `usbBackend.validate` is removed (Nov 25).
 - [ ] The damaged SD card from the device tests: not reproduced. → [device-test-plan.md](docs/usbuploader/device-test-plan.md)
 
