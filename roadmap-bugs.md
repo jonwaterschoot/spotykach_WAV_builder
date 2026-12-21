@@ -11,7 +11,7 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
   - macOS: not tested, assumed to work unless reported
 - [ ] Bay Mud: Edge connects, his Chrome never gets MIDI access. Next: a Chrome Guest window. → [debugging_serialnotstarting.md](docs/usbuploader/debugging_serialnotstarting.md#round-3-bay-mud-oct-28)
 - [ ] `spotykach-transfer` 1.3.2 with `usb-transfer` 1.3.0 (Dec 21), and firmware [1.4.2](https://github.com/Synthux-Academy/Spotykach/releases/tag/v1.4.2). Done on `chore/spotykach-transfer-1.3.2`, not tested on a device. → [device-test-plan.md, round 4](docs/usbuploader/device-test-plan.md#round-4-firmware-142-and-spotykach-transfer-132)
-  - [ ] Windows 11: steps 29 to 35.
+  - [ ] Windows 11: steps 29 to 31 passed (Dec 21): connect, cable pull, push and pull. Still to do: 32 to 35, the cue points and the firmware link.
   - [ ] Fixed for 1.4.2: a slot with a lone slice marker at 0, or a marker less than 1 ms from the end, showed as changed and was sent again on every sync. 1.4.2 doesn't list those cue points, so slot files no longer carry them. Such a slot is written once more after the update. Steps 32 to 34.
 - [ ] Upstream PRs to `usb-transfer`: both merged, on npm as 1.3.0 (Dec 14), in here through `spotykach-transfer` 1.3.2.
   - [x] [#2](https://github.com/Synthux-Academy/usb-transfer/pull/2) macOS first HELLO: a ~1 s first try, then a reopen in `handshake()`. CI passes. → [debugging_mac_first_hello.md](docs/usbuploader/debugging_mac_first_hello.md#proposal-for-the-package)
