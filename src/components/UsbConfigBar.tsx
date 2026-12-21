@@ -22,6 +22,8 @@ interface UsbConfigBarProps {
     onRead: (config: ProjectConfig) => void;
     /** A finished read or write, for the container's own status line. */
     onDone?: (message: string) => void;
+    /** One row of buttons with a label in front, as in Studio's config window. */
+    compact?: boolean;
 }
 
 type Action = 'read' | 'write';
@@ -32,7 +34,7 @@ const record = (line: string, level: 'info' | 'error' = 'info') => {
     logger[level](`USB: ${line}`);
 };
 
-export const UsbConfigBar: React.FC<UsbConfigBarProps> = ({ config, onRead, onDone }) => {
+export const UsbConfigBar: React.FC<UsbConfigBarProps> = ({ config, onRead, onDone, compact = false }) => {
     const enabled = useUsbTransferEnabled();
     const usb = useUsbSession();
     const [busy, setBusy] = useState<Action | null>(null);
@@ -113,7 +115,7 @@ export const UsbConfigBar: React.FC<UsbConfigBarProps> = ({ config, onRead, onDo
             type="button"
             onClick={onClick}
             disabled={disabled}
-            className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-all disabled:opacity-40 disabled:cursor-not-allowed ${primary
+            className={`flex items-center justify-center gap-1.5 px-3 ${compact ? 'py-1.5' : 'py-2'} rounded-lg text-[11px] font-bold uppercase tracking-wider transition-all disabled:opacity-40 disabled:cursor-not-allowed ${primary
                 ? 'bg-indigo-600 hover:bg-indigo-500 text-white'
                 : 'border border-gray-800 bg-black/40 text-gray-300 hover:text-white hover:bg-white/5'}`}
         >
@@ -136,6 +138,38 @@ export const UsbConfigBar: React.FC<UsbConfigBarProps> = ({ config, onRead, onDo
         status = <span className="text-gray-500">Or straight to Spotykach through its rear USB-C port, no card reader.</span>;
     }
 
+    const actions = (
+        <div className="flex items-center gap-2 shrink-0">
+            {usb.status === 'needs-authorization' && !busy && button(<><Usb size={12} /> Authorise port</>, () => void authorize(), true)}
+            {usb.status === 'connected' && !busy && (
+                <button type="button" onClick={() => void usbSession.disconnect()} title="Spotykach goes back to playing"
+                    className="flex items-center gap-1.5 text-[11px] text-gray-400 hover:text-white">
+                    <Unplug size={12} /> Disconnect
+                </button>
+            )}
+        </div>
+    );
+    const writtenNote = written && (
+        <p className="flex items-start gap-1.5 text-[11px] text-synthux-yellow">
+            <Info size={12} className="shrink-0 mt-0.5" />
+            <span>Written to SK/config.txt. Spotykach reads it at power-on only: switch it off and on again to apply the new settings. Leaving USB mode doesn&apos;t apply them.</span>
+        </p>
+    );
+
+    if (compact) return (
+        <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+                <span className="w-16 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-gray-500"><Usb size={12} /> USB</span>
+                {button(<><FileDown size={14} /> Read</>, () => void start('read'))}
+                {button(<><HardDrive size={14} /> Write</>, () => void start('write'), true)}
+                <div className="min-w-0 flex-1 text-[11px]">{status}</div>
+                {actions}
+            </div>
+            {writtenNote}
+            <UsbDiagnosticsButton className="pl-[4.5rem]" />
+        </div>
+    );
+
     return (
         <div className="space-y-2 pt-3 border-t border-white/10">
             <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-gray-500">
@@ -147,22 +181,9 @@ export const UsbConfigBar: React.FC<UsbConfigBarProps> = ({ config, onRead, onDo
             </div>
             <div className="flex items-start justify-between gap-2 text-[11px]">
                 <div className="min-w-0">{status}</div>
-                <div className="flex items-center gap-2 shrink-0">
-                    {usb.status === 'needs-authorization' && !busy && button(<><Usb size={12} /> Authorise port</>, () => void authorize(), true)}
-                    {usb.status === 'connected' && !busy && (
-                        <button type="button" onClick={() => void usbSession.disconnect()} title="Spotykach goes back to playing"
-                            className="flex items-center gap-1.5 text-[11px] text-gray-400 hover:text-white">
-                            <Unplug size={12} /> Disconnect
-                        </button>
-                    )}
-                </div>
+                {actions}
             </div>
-            {written && (
-                <p className="flex items-start gap-1.5 text-[11px] text-synthux-yellow">
-                    <Info size={12} className="shrink-0 mt-0.5" />
-                    <span>Written to SK/config.txt. Spotykach reads it at power-on only: switch it off and on again to apply the new settings. Leaving USB mode doesn&apos;t apply them.</span>
-                </p>
-            )}
+            {writtenNote}
             <UsbDiagnosticsButton />
         </div>
     );

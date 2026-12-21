@@ -18,13 +18,30 @@ interface ConfigModalProps {
     sdHandle?: FileSystemDirectoryHandle | null;
 }
 
+const SIZE_KEY = 'configWindow.size';
+/** Room for the form and the file beside it. */
+const WIDTH = 780;
+
+/** The size the window was last given, made to fit this screen. Height 'auto': as tall as the settings. */
+const startSize = (): { width: number; height: number | 'auto' } => {
+    try {
+        const saved = JSON.parse(localStorage.getItem(SIZE_KEY) ?? 'null');
+        if (saved?.width > 0 && saved?.height > 0) {
+            return { width: Math.min(saved.width, window.innerWidth - 16), height: Math.min(saved.height, window.innerHeight - 16) };
+        }
+    } catch { /* unreadable: the default */ }
+    return { width: Math.min(WIDTH, window.innerWidth * 0.96), height: 'auto' };
+};
+
 /**
- * Studio's `config.txt` surface: the project's own settings, in a draggable window.
+ * Studio's `config.txt` surface: the project's own settings, in a window to drag and resize.
  *
  * The fields and the presets live in `ConfigForm`, shared with the standalone
  * Config mode (`#/config`) — this component is the Studio container around them,
  * plus the card I/O, which goes through `utils/configFile` for the same reason.
  */
+const FOOT_BUTTON = 'flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg font-bold text-[11px] uppercase tracking-wider transition-all';
+
 export const ConfigModal: React.FC<ConfigModalProps> = ({
     isOpen,
     onClose,
@@ -35,7 +52,8 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
     workHandle,
     sdHandle
 }) => {
-    const [pos, setPos] = useState({ x: Math.max(8, window.innerWidth / 2 - 390), y: 80 });
+    const [size, setSize] = useState(startSize);
+    const [pos, setPos] = useState(() => ({ x: Math.max(8, (window.innerWidth - size.width) / 2), y: 80 }));
     const [saveStatus, setSaveStatus] = useState<string | null>(null);
 
     useEscapeKey(onClose, isOpen);
@@ -95,12 +113,34 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
         <Rnd
             position={pos}
             onDragStop={(_, d) => setPos({ x: d.x, y: d.y })}
+            size={size}
+            onResizeStop={(_e, _direction, ref, _delta, position) => {
+                const next = { width: ref.offsetWidth, height: ref.offsetHeight };
+                setSize(next);
+                setPos(position);
+                localStorage.setItem(SIZE_KEY, JSON.stringify(next));
+            }}
+            minWidth={380}
+            minHeight={300}
             bounds="window"
             dragHandleClassName="config-drag-handle"
             className="z-[80] !fixed"
-            enableResizing={false}
+            // Inside the border, where the grip is drawn: the library puts them half outside.
+            resizeHandleStyles={{
+                top: { top: '0', height: '8px' },
+                bottom: { bottom: '0', height: '8px' },
+                left: { left: '0', width: '8px' },
+                right: { right: '0', width: '8px' },
+                topRight: { top: '0', right: '0', width: '14px', height: '14px' },
+                bottomRight: { bottom: '0', right: '0', width: '16px', height: '16px' },
+                bottomLeft: { bottom: '0', left: '0', width: '14px', height: '14px' },
+                topLeft: { top: '0', left: '0', width: '14px', height: '14px' },
+            }}
+            resizeHandleComponent={{
+                bottomRight: <div title="Drag to resize" className="absolute bottom-1 right-1 w-2.5 h-2.5 border-r-2 border-b-2 border-gray-500 rounded-br-sm pointer-events-none" />,
+            }}
         >
-            <div className="w-[min(780px,96vw)] max-h-[85vh] flex flex-col border border-gray-700/80 rounded-xl bg-[#0f0f11] shadow-2xl overflow-hidden">
+            <div className={`w-full ${size.height === 'auto' ? 'max-h-[85vh]' : 'h-full'} flex flex-col border border-gray-700/80 rounded-xl bg-[#0f0f11] shadow-2xl overflow-hidden`}>
                 {/* Header */}
                 <div className="config-drag-handle flex items-center justify-between px-4 py-3 bg-black border-b border-gray-800 cursor-move shrink-0">
                     <div className="flex items-center gap-2">
@@ -127,52 +167,33 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                     />
                 </div>
 
-                {/* Footer */}
-                <div className="px-6 py-4 bg-black border-t border-gray-800 space-y-4">
-                    <div className="flex items-center gap-2">
-                        <button
-                            onClick={handleSaveToSD}
-                            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-synthux-blue text-black font-bold rounded-lg hover:scale-[1.02] transition-all text-[11px] uppercase tracking-wider"
-                        >
+                {/* Footer: a row per way to the device, each with its label in front */}
+                <div className="px-4 py-3 bg-black border-t border-gray-800 space-y-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span className="w-16 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-gray-500">
+                            <HardDrive size={12} /> {sdHandle ? 'Card' : 'File'}
+                        </span>
+                        {sdHandle && (
+                            <button onClick={handleReadFromSD} className={`${FOOT_BUTTON} border border-gray-800 bg-black/40 text-gray-300 hover:text-white hover:bg-white/5`}>
+                                <FileDown size={14} /> Read
+                            </button>
+                        )}
+                        <button onClick={handleSaveToSD} className={`${FOOT_BUTTON} bg-synthux-blue text-black hover:brightness-110`}>
                             {/* Without a card open the save lands in the work folder, which the
                                 device never reads: the label says so rather than promising the card. */}
-                            <HardDrive size={14} strokeWidth={3} /> {sdHandle ? 'Save to SD Card' : 'Save to work folder'}
+                            <HardDrive size={14} strokeWidth={3} /> {sdHandle ? 'Save to card' : 'Save to work folder'}
                         </button>
-                        <button
-                            onClick={handleDownloadConfig}
-                            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-gray-800 text-white font-bold rounded-lg hover:bg-gray-700 transition-all text-[11px] uppercase tracking-wider"
-                        >
-                            <Download size={14} /> Download File
+                        <button onClick={handleDownloadConfig} className={`${FOOT_BUTTON} bg-gray-800 text-white hover:bg-gray-700`}>
+                            <Download size={14} /> Download
                         </button>
-                    </div>
-
-                    {sdHandle && (
-                        <button
-                            onClick={handleReadFromSD}
-                            className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-gray-800 text-gray-400 hover:text-white hover:bg-white/5 transition-all text-[11px] uppercase tracking-wider font-bold"
-                        >
-                            <FileDown size={14} /> Read from card
-                        </button>
-                    )}
-
-                    <UsbConfigBar config={config} onRead={onChange} onDone={setSaveStatus} />
-
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                            <span className="text-[10px] text-gray-500 italic">Strict 8-char formatting</span>
-                            {saveStatus && (
-                                <span className="text-[10px] text-synthux-yellow font-bold animate-pulse">
-                                    • {saveStatus}
-                                </span>
-                            )}
-                        </div>
-                        <button
-                            onClick={onClose}
-                            className="flex items-center gap-2 px-6 py-2 bg-synthux-yellow text-black font-bold rounded-lg hover:scale-105 transition-all text-xs"
-                        >
+                        <button onClick={onClose} className={`${FOOT_BUTTON} ml-auto px-5 bg-synthux-yellow text-black hover:brightness-110`}>
                             <Check size={14} strokeWidth={3} /> Done
                         </button>
                     </div>
+
+                    <UsbConfigBar compact config={config} onRead={onChange} onDone={setSaveStatus} />
+
+                    {saveStatus && <p role="status" className="pl-[4.5rem] text-[11px] text-synthux-yellow font-bold">{saveStatus}</p>}
                 </div>
             </div>
         </Rnd>

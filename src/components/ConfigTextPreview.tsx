@@ -91,7 +91,7 @@ export const ConfigTextPreview: React.FC<{ config: ProjectConfig }> = ({ config 
     };
 
     return (
-        <div className="md:sticky md:top-0 rounded-xl border border-gray-800 bg-black/40 overflow-hidden">
+        <div className="@2xl:sticky @2xl:top-0 rounded-xl border border-gray-800 bg-black/40 overflow-hidden">
             <div className="flex items-center justify-between px-3 py-2 border-b border-gray-800">
                 <span className="font-mono text-[10px] text-gray-500">SK/config.txt</span>
                 <button
@@ -103,7 +103,7 @@ export const ConfigTextPreview: React.FC<{ config: ProjectConfig }> = ({ config 
                     {copied ? 'Copied' : 'Copy'}
                 </button>
             </div>
-            <pre className="max-h-[50vh] md:max-h-[60vh] overflow-auto custom-scrollbar py-2 font-mono text-[11px] leading-4" aria-label="config.txt contents">
+            <pre className="max-h-[50vh] @2xl:max-h-[60vh] overflow-auto custom-scrollbar py-2 font-mono text-[11px] leading-4" aria-label="config.txt contents">
                 {lines.map((line, i) => (
                     <div
                         key={i}

@@ -162,14 +162,16 @@ export const ConfigForm: React.FC<ConfigFormProps> = ({
         }
     };
 
+    // Laid out by its own width, not the screen's: the window it sits in can be resized.
     return (
-        <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_200px] items-start">
+        <div className="@container">
+        <div className="grid gap-5 @2xl:grid-cols-[minmax(0,1fr)_200px] items-start">
             <div className="min-w-0 space-y-5">
 
                 {/* One row per setting, the two decks side by side. */}
                 <div className="rounded-xl border border-gray-800 bg-black/20">
                     <div className={`${ROW_GRID} px-3 py-2 border-b border-gray-800`}>
-                        <span className="hidden sm:block text-[9px] font-bold text-gray-600 uppercase tracking-widest">Setting</span>
+                        <span className="hidden @lg:block text-[9px] font-bold text-gray-600 uppercase tracking-widest">Setting</span>
                         <span className="text-[9px] font-bold text-synthux-orange uppercase tracking-widest text-center">Deck A</span>
                         <span className="text-[9px] font-bold text-synthux-blue uppercase tracking-widest text-center">Deck B</span>
                     </div>
@@ -395,6 +397,7 @@ export const ConfigForm: React.FC<ConfigFormProps> = ({
 
             <ConfigTextPreview config={config} />
         </div>
+        </div>
     );
 };
 
@@ -402,7 +405,7 @@ const DECKS = ['a', 'b'] as const;
 
 /** Label, then the Deck A and Deck B columns. Shared by the header and every row so they line up. */
 /** On a phone the label takes its own line above the two decks. */
-const ROW_GRID = 'grid grid-cols-2 sm:grid-cols-[minmax(0,1fr)_repeat(2,minmax(0,8.5rem))] gap-x-3 gap-y-1.5 items-center';
+const ROW_GRID = 'grid grid-cols-2 @lg:grid-cols-[minmax(0,1fr)_repeat(2,minmax(0,8.5rem))] gap-x-3 gap-y-1.5 items-center';
 
 /** A setting's label, its two deck controls (or one wide one), and an optional hint. */
 const Row: React.FC<{
@@ -419,7 +422,7 @@ const Row: React.FC<{
 }> = ({ label, info, infoKey, openInfo, onInfo, labelExtra, wide, children }) => (
     <div className="px-3 py-2">
         <div className={ROW_GRID}>
-            <div className="col-span-2 sm:col-span-1 flex items-center gap-1 min-w-0">
+            <div className="col-span-2 @lg:col-span-1 flex items-center gap-1 min-w-0">
                 <span className="text-[11px] text-gray-300 truncate">{label}</span>
                 {info && (
                     <button
