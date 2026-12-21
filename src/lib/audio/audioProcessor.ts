@@ -1,3 +1,4 @@
+import { cutLayout } from './cuts';
 import { encodeWAV } from './wavEncoder';
 
 export class Processor {
@@ -405,82 +406,28 @@ export class Processor {
             }
         }
 
-        // Build "keep" segments (the parts between cuts)
-        const keeps: { start: number; end: number }[] = [];
-        let cursor = 0;
-        for (const region of sorted) {
-            const rStart = Math.max(0, Math.round(region.start * sr));
-            const rEnd = Math.min(buffer.length, Math.round(region.end * sr));
-            if (cursor < rStart) {
-                keeps.push({ start: cursor, end: rStart });
-            }
-            cursor = rEnd;
-        }
-        if (cursor < buffer.length) {
-            keeps.push({ start: cursor, end: buffer.length });
-        }
-
+        const { keeps, fade, frames } = cutLayout(regionsToRemove, buffer.length, sr, crossfade);
         if (keeps.length === 0) {
             throw new Error('Cannot remove all audio');
         }
 
-        // Calculate crossfade in samples
-        const xfadeSamples = Math.round(crossfade * sr);
-
-        // Calculate total output length
-        let totalLength = 0;
-        for (const k of keeps) {
-            totalLength += (k.end - k.start);
-        }
-        // Subtract overlap from crossfades between segments
-        totalLength -= xfadeSamples * Math.max(0, keeps.length - 1);
-        totalLength = Math.max(1, totalLength);
-
         // Create output buffer
-        const ctx = new OfflineAudioContext(channels, totalLength, sr);
-        const outBuffer = ctx.createBuffer(channels, totalLength, sr);
+        const ctx = new OfflineAudioContext(channels, frames, sr);
+        const outBuffer = ctx.createBuffer(channels, frames, sr);
 
-        // Copy segments with crossfade
-        let writePos = 0;
+        // Copy the parts; under a crossfade the two sides add up.
         for (let ch = 0; ch < channels; ch++) {
             const inputData = buffer.getChannelData(ch);
             const outputData = outBuffer.getChannelData(ch);
-            writePos = 0;
-
-            for (let si = 0; si < keeps.length; si++) {
-                const seg = keeps[si];
-                const segLen = seg.end - seg.start;
-
-                for (let i = 0; i < segLen; i++) {
-                    const sampleIdx = seg.start + i;
-                    let sample = inputData[sampleIdx];
-
-                    // Fade out at end of segment (if not last segment)
-                    if (si < keeps.length - 1 && i >= segLen - xfadeSamples) {
-                        const fadePos = i - (segLen - xfadeSamples);
-                        const fadeOut = 1 - (fadePos / xfadeSamples);
-                        sample *= fadeOut;
-                    }
-
-                    // Fade in at start of segment (if not first segment)
-                    if (si > 0 && i < xfadeSamples) {
-                        const fadeIn = i / xfadeSamples;
-                        sample *= fadeIn;
-                    }
-
-                    const outIdx = writePos + i;
-                    if (outIdx < totalLength) {
-                        // Add (for crossfade overlap regions, this blends the two)
-                        outputData[outIdx] += sample;
-                    }
+            keeps.forEach((keep, si) => {
+                const length = keep.end - keep.start;
+                for (let i = 0; i < length; i++) {
+                    let sample = inputData[keep.start + i];
+                    if (si < keeps.length - 1 && i >= length - fade) sample *= 1 - (i - (length - fade)) / fade;
+                    if (si > 0 && i < fade) sample *= i / fade;
+                    outputData[keep.at + i] += sample;
                 }
-
-                // Move write position, overlapping by crossfade amount
-                writePos += segLen;
-                if (si < keeps.length - 1) {
-                    writePos -= xfadeSamples;
-                }
-            }
+            });
         }
 
         return outBuffer;

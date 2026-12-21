@@ -6,6 +6,7 @@ import { Play, Pause, RotateCcw, Check, ZoomIn, ZoomOut, ArrowLeftRight, Scissor
 import { Rnd } from 'react-rnd';
 import { audioProcessor } from '../lib/audio/audioProcessor';
 import { encodeWAV } from '../lib/audio/wavEncoder';
+import { cutLayout, cutSlicePoints, type Span } from '../lib/audio/cuts';
 import { LoopPlayer } from '../lib/audio/loopPlayer';
 import { barSeconds, beatSeconds, bpmFromLength, bpmFromName, estimateTempo, fitTempoToLength, gridMarkers, LOOP_BPM_MAX, LOOP_BPM_MIN, loopWithPreRoll, SYNC_FADES, tidyBpm } from '../lib/audio/loopTempo';
 import { detectHits } from '../mangler/hits';
@@ -2754,13 +2755,16 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
 
 
     // Cutter Handlers
+    const slicePointsAfterCut = (cuts: Span[], crossfade: number) => !originalBuffer ? [] :
+        cutSlicePoints(slicePoints, cutLayout(cuts, originalBuffer.length, originalBuffer.sampleRate, crossfade), originalBuffer.sampleRate);
+
     const handlePreviewCut = async () => {
         if (!originalBuffer || !wavesurfer.current || cutRegions.length === 0) return;
         try {
             setIsProcessing(true);
             const regionsToRemove = cutRegions.map(r => ({ start: r.start, end: r.end }));
             const processed = await audioProcessor.cutAndMerge(originalBuffer, regionsToRemove, cutCrossfade);
-            const meta = { ...(metadata || {}), slicePoints, tempo: tempo || undefined, id: metadata?.id || slot.fileId || uuidv4() };
+            const meta = { ...(metadata || {}), slicePoints: slicePointsAfterCut(regionsToRemove, cutCrossfade), tempo: tempo || undefined, id: metadata?.id || slot.fileId || uuidv4() };
             const newBlob = await audioProcessor.toWav(processed, meta);
             triggerSafePause(async () => {
                 if (wavesurfer.current) {
@@ -2787,22 +2791,8 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         setIsProcessing(true);
         try {
             const regionsToRemove = cutRegions.map(r => ({ start: r.start, end: r.end }));
-            
-            // Recalculate slice points across cuts
-            let newSlicePoints = [...slicePoints];
-            const sortedRegions = [...regionsToRemove].sort((a,b) => a.start - b.start);
-            newSlicePoints = newSlicePoints.map(p => {
-                let shift = 0;
-                let isInsideCut = false;
-                for (const r of sortedRegions) {
-                    if (p > r.start && p < r.end) isInsideCut = true;
-                    if (p >= r.end) shift += (r.end - r.start);
-                }
-                return isInsideCut ? -1 : p - shift; 
-            }).filter(p => p !== -1);
-
             const processed = await audioProcessor.cutAndMerge(originalBuffer, regionsToRemove, cutCrossfade);
-            const meta = { ...(metadata || {}), slicePoints: newSlicePoints, tempo: tempo || undefined, id: metadata?.id || slot.fileId || uuidv4(), processing: ['cut'] };
+            const meta = { ...(metadata || {}), slicePoints: slicePointsAfterCut(regionsToRemove, cutCrossfade), tempo: tempo || undefined, id: metadata?.id || slot.fileId || uuidv4(), processing: ['cut'] };
             const newBlob = encodeWAV(processed, meta);
 
             const removedDuration = cutRegions.reduce((sum, r) => sum + (r.end - r.start), 0);
