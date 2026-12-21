@@ -18,6 +18,7 @@
     "check:mangler": "node scripts/check-mangler.mjs",
     "check:loop-tempo": "node scripts/check-loop-tempo.mjs",
     "check:cuts": "node scripts/check-cuts.mjs",
+    "check:undo": "node scripts/check-undo.mjs",
     "check:online": "node scripts/check-online.mjs",
     "fetch:citizen-dj": "node scripts/fetch-citizen-dj.mjs",
     "import:patterns": "node scripts/import-touchplaited-patterns.mjs",

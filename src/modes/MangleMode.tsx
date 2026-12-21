@@ -84,7 +84,7 @@ import { SequencerStation } from '../mangler/ui/SequencerStation';
 import { SynthStation, type SynthTake } from '../mangler/ui/SynthStation';
 import { GENERATORS, defaultRanges, synthesize, type SynthKind, type SynthRanges } from '../mangler/synth';
 import { useSequencePlayer } from '../mangler/ui/useSequencePlayer';
-import { useUndoable } from '../mangler/ui/useUndoable';
+import { useUndoable } from '../utils/useUndoable';
 import { useMidiFollow, useMidiLink } from '../mangler/ui/useMidiLink';
 import {
   DEFAULT_PATTERNS, MASTER_MAX_DB, MASTER_MIN_DB, MAX_TRACKS, PATTERNS, withAllPatterns, masterGain, maxChain, mixSequence, newSequence, parseCueSoundId, pruneSequence, sequenceCues, sequenceFrames, sequenceHits,
@@ -2531,6 +2531,7 @@ export const MangleMode: React.FC<MangleModeProps> = ({ onExitToHub, onEnterStud
             onChange={sequenceHistory.edit}
             loop={loopPattern}
             onLoop={setLoopPattern}
+            isCovered={editing !== null || editingSlice !== null}
             history={{ undo: sequenceHistory.undo, redo: sequenceHistory.redo, canUndo: sequenceHistory.canUndo, canRedo: sequenceHistory.canRedo }}
             slices={slices}
             available={availableSources}

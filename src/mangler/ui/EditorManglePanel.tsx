@@ -11,6 +11,7 @@ import { MANGLE_SAMPLE_RATE as SR, type MangleResult, type PitchChoice, type Sni
 import { SnippetTable } from './SnippetTable';
 import { SettingsPanel } from './SettingsPanel';
 import { rollAll } from '../randomize';
+import { useUndoKeys } from '../../utils/useUndoKeys';
 
 /**
  * The mangler as one of the editor's tools: random snippets of the open file only,
@@ -103,6 +104,8 @@ interface EditorManglePanelProps {
     name: string;
     /** A take is loaded in the waveform and not applied yet. */
     hasTake: boolean;
+    /** Something is open over the editor: Ctrl+Z is not for this panel. */
+    isCovered?: boolean;
     disabled: boolean;
     /** `cues` in seconds: drawn on the waveform while the take is loaded. */
     onTake: (blob: Blob, duration: number, description: string, cues: number[]) => void;
@@ -126,7 +129,7 @@ interface EditorManglePanelProps {
 }
 
 export function EditorManglePanel({
-    blob, sourceKey, sourceSeconds, fileId, name, hasTake, disabled,
+    blob, sourceKey, sourceSeconds, fileId, name, hasTake, isCovered = false, disabled,
     onTake, onApply, onDiscard, onOpenFullMangler, importSlices, onImportUsed, playhead, isPlaying, onAudition, onStopAudition, onHighlight,
     setHelpText, showToast,
 }: EditorManglePanelProps) {
@@ -312,6 +315,7 @@ export function EditorManglePanel({
         setUndo(null);
         publish(undo);
     };
+    useUndoKeys(undoEdit, null, undo !== null && hasTake && !isCovered);
 
     /** Plays one snippet, crossfades and all; the same row again stops it. */
     const audition = (index: number) => {
@@ -442,7 +446,7 @@ export function EditorManglePanel({
                             {take.recipe.cuesCapped ? ' (capped)' : ''}
                         </button>
                         {undo && (
-                            <button onClick={undoEdit} disabled={busy} {...hint('Back to the take before the last edit')}
+                            <button onClick={undoEdit} disabled={busy} {...hint('Back to the take before the last edit (Ctrl+Z)')}
                                 className="flex items-center gap-1 px-2 py-0.5 rounded border border-white/10 text-[10px] text-gray-400 hover:text-white hover:bg-white/5 disabled:opacity-30">
                                 <Undo2 size={11} /> Undo
                             </button>

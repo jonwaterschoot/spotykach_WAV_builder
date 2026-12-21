@@ -4,6 +4,7 @@ import { Cable, ChevronDown, ChevronUp, Copy, Dices, Eraser, ListMusic, Loader, 
 import type { MidiPort, MidiSettings } from './useMidiLink';
 import { pickAny, rollAutomation, rollCcSteps, rollCueSteps, rollLfo, rollSteps } from '../randomize';
 import { ScrubNumber } from '../../components/ScrubNumber';
+import { useUndoKeys } from '../../utils/useUndoKeys';
 import type { MangleSliceEntry } from '../../utils/persistence';
 import { NOTE_NAMES } from '../pitch';
 import { ATTACK_MAX_MS, DECAY_MAX_MS, DECAY_MIN_MS, SCALES, maskFromIntervals, scaleName } from '../settings';
@@ -67,6 +68,8 @@ interface SequencerStationProps {
     onLoop: (pattern: PatternId | null) => void;
     /** Undo and redo of the station's edits (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y). */
     history: { undo: () => void; redo: () => void; canUndo: boolean; canRedo: boolean };
+    /** The editor is open over the station: Ctrl+Z is the editor's. */
+    isCovered?: boolean;
     /** The MIDI link to a Spotykach (see useMidiLink.ts). */
     link: {
         supported: boolean;
@@ -92,21 +95,9 @@ const cueKey = (c: Pick<CueSound, 'kind' | 'id'>) => `${c.kind}:${c.id}`;
 const CHANCES = [1, 0.75, 0.5, 0.25] as const;
 
 export const SequencerStation: React.FC<SequencerStationProps> = ({
-    seq, onChange, slices, available, cueSounds, playing, step, busy, onPlay, onStop, onAudition, onEditSlice, onDrumKit, onRender, newId, link, history, loop, onLoop,
+    seq, onChange, slices, available, cueSounds, playing, step, busy, onPlay, onStop, onAudition, onEditSlice, onDrumKit, onRender, newId, link, history, isCovered = false, loop, onLoop,
 }) => {
-    // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y, unless a field is being typed in (it has its own undo).
-    useEffect(() => {
-        const onKey = (e: KeyboardEvent) => {
-            if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
-            const el = e.target as HTMLElement | null;
-            if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
-            const key = e.key.toLowerCase();
-            if (key === 'z' && !e.shiftKey) { e.preventDefault(); history.undo(); }
-            else if ((key === 'z' && e.shiftKey) || key === 'y') { e.preventDefault(); history.redo(); }
-        };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
-    }, [history]);
+    useUndoKeys(history.undo, history.redo, !isCovered);
     const [linkOpen, setLinkOpen] = useState(false);
     const linked = link.enabled && !!link.settings.outputId;
     const [edit, setEdit] = useState<PatternId>('A');

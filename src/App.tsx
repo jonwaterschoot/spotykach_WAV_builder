@@ -2848,7 +2848,7 @@ function App({ onExitToHub }: AppProps) {
     setHasUnsavedChanges(true);
   };
 
-  const handleAssignVersion = (versionId: string) => {
+  const handleAssignVersion = (versionId: string, quiet = false) => {
     if (!activeFileId) return;
     setState(prev => ({
       ...prev,
@@ -2861,7 +2861,7 @@ function App({ onExitToHub }: AppProps) {
       }
     }));
     setHasUnsavedChanges(true);
-    showToast("Version Assigned to Slot 🫡", "success");
+    if (!quiet) showToast("Version Assigned to Slot 🫡", "success");
   };
 
   const handleMoveVersionToPool = (versionId: string) => {

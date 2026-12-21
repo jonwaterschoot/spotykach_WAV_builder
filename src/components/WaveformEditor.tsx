@@ -2,11 +2,14 @@ import type React from 'react';
 import { useEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react';
 import WaveSurfer from 'wavesurfer.js';
 import RegionsPlugin from 'wavesurfer.js/dist/plugins/regions.esm.js';
-import { Play, Pause, RotateCcw, Check, ZoomIn, ZoomOut, ArrowLeftRight, Scissors, Save, Repeat, BarChart2, Eye, Flag, Lock, Unlock, Magnet, Download, Copy, Trash2, X, XCircle, Activity, PlusCircle, Sliders, RefreshCw, Maximize2, Minimize2, Music, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Keyboard, Dices, Mic, History as HistoryIcon } from 'lucide-react';
+import { Play, Pause, RotateCcw, Undo2, Redo2, Check, ZoomIn, ZoomOut, ArrowLeftRight, Scissors, Save, Repeat, BarChart2, Eye, Flag, Lock, Unlock, Magnet, Download, Copy, Trash2, X, XCircle, Activity, PlusCircle, Sliders, RefreshCw, Maximize2, Minimize2, Music, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Keyboard, Dices, Mic, History as HistoryIcon } from 'lucide-react';
 import { Rnd } from 'react-rnd';
 import { audioProcessor } from '../lib/audio/audioProcessor';
 import { encodeWAV } from '../lib/audio/wavEncoder';
 import { cutLayout, cutSlicePoints, type Span } from '../lib/audio/cuts';
+import { arrived, newTrail, nextStop, previousStop, redone, undone, wentBack, wentForward } from '../utils/history';
+import { useUndoable } from '../utils/useUndoable';
+import { useGesture, useUndoKeys } from '../utils/useUndoKeys';
 import { LoopPlayer } from '../lib/audio/loopPlayer';
 import { barSeconds, beatSeconds, bpmFromLength, bpmFromName, estimateTempo, fitTempoToLength, gridMarkers, LOOP_BPM_MAX, LOOP_BPM_MIN, loopWithPreRoll, SYNC_FADES, tidyBpm } from '../lib/audio/loopTempo';
 import { detectHits } from '../mangler/hits';
@@ -794,6 +797,42 @@ export const TAPE_COMMIT_LABELS: CommitLabels = {
 
 const WAVE_HEIGHT_KEY = 'waveformEditor.waveHeight';
 const CUE_VIEW_KEY = 'waveformEditor.cueView';
+
+/** The unsaved work undo covers. The other tools' settings (Trim/Fade, EQ, Limiter, Loop) are not in here yet. */
+interface ToolEdits {
+    slicePoints: number[];
+    tempo: number | null;
+    cutRegions: CutRegion[];
+    /** Seconds. */
+    cutCrossfade: number;
+    automationPoints: AutomationPoint[];
+    smooth: boolean;
+    pitchRegions: PitchRegion[];
+}
+type ToolEditKey = keyof ToolEdits;
+/** The tool that shows each edit, to open when undo changes it. */
+const EDIT_TOOL = {
+    slicePoints: 'slicer',
+    tempo: 'slicer',
+    cutRegions: 'cutter',
+    cutCrossfade: 'cutter',
+    automationPoints: 'automation',
+    smooth: 'automation',
+    pitchRegions: 'pitch',
+} as const satisfies Record<ToolEditKey, string>;
+/** One empty list for all: `useUndoable`'s `rewrite` finds the steps with the same value by identity. */
+const NONE: never[] = [];
+const NOT_A_STEP = new Set(['selected', 'detectedNote', 'detectedFreq', 'confidence']);
+const editText = (value: unknown) => JSON.stringify(value, (key, v) => (NOT_A_STEP.has(key) ? undefined : v));
+/** The first edit that differs, apart from selections and detected notes. */
+const changedEdit = (a: ToolEdits, b: ToolEdits) =>
+    (Object.keys(EDIT_TOOL) as ToolEditKey[]).find(key => a[key] !== b[key] && editText(a[key]) !== editText(b[key]));
+const isEditStep = (a: ToolEdits, b: ToolEdits) => changedEdit(a, b) !== undefined;
+/** Automation as the tool opens: no change in volume. */
+const flatAutomation = (duration: number): AutomationPoint[] => [
+    { id: 'start', time: 0, value: 1, selected: false },
+    { id: 'end', time: duration, value: 1, selected: false },
+];
 /** Seconds. Short, so the next slice keeps its attack; enough to avoid a click. */
 const SLICE_CUT_CROSSFADE = 0.002;
 /** What the view bar's Cues button does next. */
@@ -831,7 +870,8 @@ interface WaveformEditorProps {
     /** Absent without a project: there is no unused pool to copy into. */
     onSaveAsCopy?: (blob: Blob, duration: number, createdId: string) => void;
     onDeleteVersion?: (versionId: string) => void;
-    onAssignVersion?: (versionId: string) => void;
+    /** Makes this version the file's current one. `quiet`: the editor shows its own message (undo). */
+    onAssignVersion?: (versionId: string, quiet?: boolean) => void;
     onMoveVersionToPool?: (versionId: string) => void;
     tapeColor?: TapeColor;
     isDuplicate?: boolean;
@@ -869,7 +909,7 @@ interface WaveformEditorProps {
     onReplaceWithRecording?: () => void;
 }
 
-export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onClose, onSave, onSaveAsCopy, onDeleteVersion, onAssignVersion, onMoveVersionToPool, isDuplicate, onSaveUnique, metadata, onRenameFile, onDirtyStateChange, showToast, commitLabels = TAPE_COMMIT_LABELS, commitCleanTone = 'primary', transportActions, onOpenFullMangler, isCovered = false, noMangler = false, onReplaceWithRecording }: WaveformEditorProps) => {
+export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onClose, onSave: saveVersion, onSaveAsCopy, onDeleteVersion, onAssignVersion, onMoveVersionToPool, isDuplicate, onSaveUnique, metadata, onRenameFile, onDirtyStateChange, showToast, commitLabels = TAPE_COMMIT_LABELS, commitCleanTone = 'primary', transportActions, onOpenFullMangler, isCovered = false, noMangler = false, onReplaceWithRecording }: WaveformEditorProps) => {
     const isCoveredRef = useRef(isCovered);
     useEffect(() => { isCoveredRef.current = isCovered; }, [isCovered]);
 
@@ -1016,9 +1056,33 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     const [normalizationLevel, setNormalizationLevel] = useState<number>(-1);
     const [hasTrimmed, setHasTrimmed] = useState(false);
 
-    // Automation State (New)
-    const [automationPoints, setAutomationPoints] = useState<AutomationPoint[]>([]);
-    const [smooth, setSmooth] = useState(false);
+    // Unsaved edits of the Slicer, Cutter, Automation and Pitch, with their undo
+    const edits = useUndoable<ToolEdits>(() => ({
+        slicePoints: NONE, tempo: null, cutRegions: NONE, cutCrossfade: 0.01, automationPoints: NONE, smooth: false, pitchRegions: NONE,
+    }), { isStep: isEditStep });
+    const { slicePoints, tempo, cutRegions, cutCrossfade, automationPoints, smooth, pitchRegions } = edits.value;
+    const gesture = useGesture();
+    /** The user's change to a tool: a step to undo. Everything one drag or click changes is one step. */
+    const editTool = <K extends ToolEditKey>(key: K, value: ToolEdits[K] | ((now: ToolEdits[K]) => ToolEdits[K])) =>
+        edits.edit(e => {
+            const next = typeof value === 'function' ? value(e[key]) : value;
+            return next === e[key] ? e : { ...e, [key]: next };
+        }, gesture.current);
+    /** A change the user did not make: a tool's starting point, a reset after Apply, a detected note. Undo skips it. */
+    const setTool = <K extends ToolEditKey>(key: K, value: ToolEdits[K] | ((now: ToolEdits[K]) => ToolEdits[K])) =>
+        edits.rewrite((e, now) => {
+            if (e[key] !== now[key]) return e;
+            const next = typeof value === 'function' ? value(now[key]) : value;
+            return next === e[key] ? e : { ...e, [key]: next };
+        });
+    /** The versions undo and redo can go to, once there are no edits left to step through. */
+    const [trail, setTrail] = useState(() => newTrail<ToolEdits>(activeVersionId));
+    if (trail.now.id !== activeVersionId) setTrail(t => arrived(t, activeVersionId));
+    /** Every save goes through here, so undo can bring back the edits as they were before it. */
+    const onSave = (blob: Blob, duration: number, description: string, isDirty: boolean, processing?: Parameters<typeof saveVersion>[4], sameLook = false) => {
+        if (isDirty) setTrail(t => ({ ...t, saving: { id: loadedVersionId, history: edits.history, sameLook } }));
+        saveVersion(blob, duration, description, isDirty, processing);
+    };
 
     // EQ State
     const [eqLow, setEqLow] = useState(0);
@@ -1040,8 +1104,6 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     const [isPreviewingLimiter, setIsPreviewingLimiter] = useState(false);
 
     // Cutter State
-    const [cutRegions, setCutRegions] = useState<CutRegion[]>([]);
-    const [cutCrossfade, setCutCrossfade] = useState(0.01);
     /** Cutter: a click on a slice cuts it, instead of drawing cuts by hand. */
     const [pickSlices, setPickSlices] = useState(false);
     const [isPreviewingCut, setIsPreviewingCut] = useState(false);
@@ -1049,14 +1111,11 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     // Pitch State
     const [pitchSemitones, setPitchSemitones] = useState(0);
     const [detectedPitch, setDetectedPitch] = useState<number | null>(null);
-    const [pitchRegions, setPitchRegions] = useState<PitchRegion[]>([]);
     const [previewPitchRegions, setPreviewPitchRegions] = useState<PitchRegion[]>([]);
     const [previewDuration, setPreviewDuration] = useState<number | null>(null);
     const lastSelectedPitchId = useRef<string | null>(null);
     const prevPitchRegionsRef = useRef<PitchRegion[]>([]);
-    const [slicePoints, setSlicePoints] = useState<number[]>([]);
     const [initialSlicePoints, setInitialSlicePoints] = useState<number[]>([]);
-    const [tempo, setTempo] = useState<number | null>(null);
     const [initialTempo, setInitialTempo] = useState<number | null>(null);
     const [activeSliceIdx, setActiveSliceIdx] = useState<number>(0);
     const [isSlicerLocked, setIsSlicerLocked] = useState(false);
@@ -1165,31 +1224,20 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         executeToolSwitch(next);
     };
 
+    /** What a tool needs to start from: Automation a flat line, Pitch a region in the middle 15%. */
+    const seedTool = (tool: ToolId) => {
+        const duration = originalBuffer?.duration;
+        if (!duration) return;
+        if (tool === 'automation') setTool('automationPoints', points => (points.length ? points : flatAutomation(duration)));
+        if (tool === 'pitch') setTool('pitchRegions', list => (list.length ? list
+            : [{ id: 'pitch-init', start: duration * 0.425, end: duration * 0.575, semitones: 0, selected: true }]));
+    };
+
     const executeToolSwitch = (next: ToolId) => {
         setActiveTool(next);
+        seedTool(next);
         if (next === 'trim') setHasTrimInteracted(true);
         if (next === 'loop') setHasLoopInteracted(true);
-
-        // Auto-create automation points when toggling on
-        if (next === 'automation' && automationPoints.length === 0) {
-            setAutomationPoints([
-                { id: 'start', time: 0, value: 1, selected: false },
-                { id: 'end', time: editorDuration, value: 1, selected: false }
-            ]);
-        }
-
-        // Auto-create 15% middle selection for Pitch Tool
-        if (next === 'pitch' && pitchRegions.length === 0 && editorDuration > 0) {
-            const start = editorDuration * 0.425; // Middle 15% (0.5 - 0.075)
-            const end = editorDuration * 0.575;
-            setPitchRegions([{
-                id: `pitch-init`,
-                start,
-                end,
-                semitones: 0,
-                selected: true
-            }]);
-        }
 
         // Auto-play loop when entering loop tool
         if (next === 'loop') {
@@ -1248,9 +1296,10 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     /*
      * Put one tool's controls back to their defaults. Called after an apply: the
      * settings have become audio, so leaving them on screen would both re-offer work
-     * that is already done and keep the tool's dot lit in the selector.
+     * that is already done and keep the tool's dot lit in the selector. With
+     * `editTool` for `change`, it is the user's own reset, which undo takes back.
      */
-    const resetToolState = (tool: ToolId) => {
+    const resetToolState = (tool: ToolId, change: typeof setTool = setTool) => {
         switch (tool) {
             case 'trim':
                 setFadeIn(0);
@@ -1258,7 +1307,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                 setHasTrimInteracted(false);
                 break;
             case 'automation':
-                setAutomationPoints([]);
+                change('automationPoints', NONE);
                 break;
             case 'eq':
                 setEqLow(0); setEqMid(0); setEqHigh(0);
@@ -1271,10 +1320,10 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             case 'pitch':
                 setPitchSemitones(0);
                 setDetectedPitch(null);
-                setPitchRegions([]);
+                change('pitchRegions', NONE);
                 break;
             case 'cutter':
-                setCutRegions([]);
+                change('cutRegions', NONE);
                 break;
             case 'loop':
                 // The trim is inside the loop now, so the trim flag goes with it.
@@ -1299,7 +1348,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         if (originalBuffer) {
             setRegionState({ start: 0, end: originalBuffer.duration });
         }
-        setAutomationPoints([]);
+        editTool('automationPoints', NONE);
         setEqLow(0);
         setEqMid(0);
         setEqHigh(0);
@@ -1307,17 +1356,17 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         setLimiterThreshold(-6);
         setLimiterCeiling(-0.3);
         setNormalizationLevel(-1); // Reset normalize tool state
-        setCutRegions([]);
+        editTool('cutRegions', NONE);
         setLoopCrossfade(0.2);
         setLoopFitTo42(false);
         setLoopBarCount(null);
         setLoopMarkers('keep');
         setSyncFadePerBeat(0);
         setHasLoopInteracted(false);
-        setPitchRegions([]);
+        editTool('pitchRegions', NONE);
         setPitchSemitones(0);
-        setSlicePoints([...initialSlicePoints]);
-        setTempo(initialTempo);
+        editTool('slicePoints', initialSlicePoints);
+        editTool('tempo', initialTempo);
 
         setIsPreviewing(false);
         setIsPreviewingEQ(false);
@@ -1459,13 +1508,9 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     useEffect(() => {
         setFadeIn(0);
         setFadeOut(0);
-        setPitchRegions([]);
         setPreviewPitchRegions([]);
         setIsPreviewing(false);
         setPreviewDuration(null);
-        setSlicePoints([]);
-        setCutRegions([]);
-        setAutomationPoints([]);
         // New audio: its tempo is found again (from its tempo tag or name) on the next visit.
         setLoopBpm(null);
         setLoopBpmSource('');
@@ -1619,17 +1664,20 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         activeToolRef.current = activeTool;
     }, [activeTool]);
 
-    // Slices and tempo from the file, when a version is loaded
+    // Slices and tempo from the file, when a version is loaded. After an undo, the edits as they were.
     useEffect(() => {
         // Markers are the cuts between slices: the file's cue at 0 is the start, not a marker.
         const metaSlices = ((internalMetadata || metadata)?.slicePoints || []).filter(p => p > 0);
         const metaTempo = (internalMetadata || metadata)?.tempo || null;
 
-        setSlicePoints([...metaSlices]);
-        setInitialSlicePoints([...metaSlices]);
-        setTempo(metaTempo);
+        setInitialSlicePoints(metaSlices);
         setInitialTempo(metaTempo);
-    }, [activeVersionId, loadedVersionId, internalMetadata, metadata?.slicePoints, metadata?.tempo]);
+        if (trail.restore?.id === loadedVersionId) {
+            edits.restore(trail.restore.history);
+        } else {
+            edits.reset(e => ({ ...e, slicePoints: metaSlices, tempo: metaTempo, cutRegions: NONE, automationPoints: NONE, pitchRegions: NONE }));
+        }
+    }, [activeVersionId, loadedVersionId, currentBlob, internalMetadata, metadata?.slicePoints, metadata?.tempo]);
 
     const initEditor = async () => {
         if (!containerRef.current || !currentBlob || !isMounted.current) return;
@@ -2495,10 +2543,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             const newBlob = encodeWAV(processed, meta);
             onSave(newBlob, processed.duration, "Automation Applied", true, ['normalized']);
 
-            setAutomationPoints([
-                { id: 'start', time: 0, value: 1, selected: false },
-                { id: 'end', time: editorDuration, value: 1, selected: false }
-            ]);
+            setTool('automationPoints', NONE);
 
             // NEW: Close tool and reset preview state
             setActiveTool(null);
@@ -2518,10 +2563,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     };
 
     const handleResetAutomation = async () => {
-        setAutomationPoints([
-            { id: 'start', time: 0, value: 1, selected: false },
-            { id: 'end', time: editorDuration, value: 1, selected: false }
-        ]);
+        if (originalBuffer) editTool('automationPoints', flatAutomation(originalBuffer.duration));
 
         if (isPreviewing && currentBlob && wavesurfer.current) {
             setIsPlaying(false);
@@ -2840,7 +2882,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             const removedDuration = cutRegions.reduce((sum, r) => sum + (r.end - r.start), 0);
             onSave(newBlob, processed.duration, `Cut (${cutRegions.length} region${cutRegions.length > 1 ? 's' : ''}, -${removedDuration.toFixed(1)}s)`, true, ['cut']);
 
-            setCutRegions([]);
+            setTool('cutRegions', NONE);
             setActiveTool(null);
             setIsPreviewingCut(false);
             setHasNormalized(false);
@@ -2863,8 +2905,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         for (let i = 1; i <= count; i++) {
             points.push(+(step * i).toFixed(3));
         }
-        setSlicePoints(points);
-        handleDirtyChange();
+        editTool('slicePoints', points);
     };
 
     /** Slices at the hits, as the mangler places transient cues: at most `maxSlices`, the weakest hits dropped first. */
@@ -2878,9 +2919,8 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                 const right = originalBuffer.numberOfChannels > 1 ? originalBuffer.getChannelData(1) : left;
                 const cues = transientCues([left, right], originalBuffer.sampleRate, level, maxSlices);
                 const points = cues.slice(1).map(f => +(f / originalBuffer.sampleRate).toFixed(3));
-                setSlicePoints(points);
+                editTool('slicePoints', points);
                 setActiveSliceIdx(0);
-                handleDirtyChange();
                 if (points.length === 0) showToast("No clear hits found", "warning");
                 else showToast(`Detected ${points.length + 1} slices`, "success");
             } catch (e) {
@@ -2906,11 +2946,11 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                 tempo: tempo || undefined,
             };
             const newBlob = encodeWAV(originalBuffer, meta);
-            onSave(newBlob, originalBuffer.duration, `Sliced (${currentPoints.length} markers)${tempo ? ` @ ${tempo}BPM` : ''}`, true, meta.processing as any);
+            onSave(newBlob, originalBuffer.duration, `Sliced (${currentPoints.length} markers)${tempo ? ` @ ${tempo}BPM` : ''}`, true, meta.processing as any, true);
 
             // AFTER saving, the current state is the "initial" one for the NEXT edit session
             setInitialSlicePoints(currentPoints);
-            setSlicePoints(currentPoints); // Ensure state is sorted too
+            setTool('slicePoints', currentPoints); // Ensure state is sorted too
             setInitialTempo(tempo);
 
             showToast("Slicer Settings Saved!", "success");
@@ -2925,12 +2965,11 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
 
 
     const handleClearAllSlices = () => {
-        setSlicePoints([]);
+        editTool('slicePoints', NONE);
     };
 
     const handleRemoveSliceMarker = (idx: number) => {
-        setSlicePoints(prev => prev.filter((_, i) => i !== idx));
-        handleDirtyChange();
+        editTool('slicePoints', prev => prev.filter((_, i) => i !== idx));
     };
 
     useEffect(() => {
@@ -3002,6 +3041,8 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
 
         const handleKeyDown = (e: KeyboardEvent) => {
             if (isCoveredRef.current) return;
+            // Ctrl+Z, Ctrl+C: not the slice on that key
+            if (e.ctrlKey || e.metaKey || e.altKey) return;
             // Ignore if focus is in an input field (so typing name or BPM doesn't trigger slices)
             if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) return;
 
@@ -3076,32 +3117,23 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     const handleSliceMarkerChange = (idx: number, newValue: number) => {
         if (isNaN(newValue) || newValue < 0 || newValue > editorDuration) return;
 
-        setSlicePoints(prev => {
+        editTool('slicePoints', prev => {
             const newPoints = [...prev];
             newPoints[idx] = newValue;
             newPoints.sort((a, b) => a - b);
             return newPoints;
         });
-        handleDirtyChange();
     };
 
     /*
-     * The pitch tool is unusable without a region. `executeToolSwitch` seeds one when
-     * the tool opens, but a switch that rides on an apply is followed by the
-     * blob-change reset, which clears it again — so the tool would open empty exactly
-     * on the "Apply & Switch into Pitch" path. Seed here too, once a duration is known.
+     * The pitch tool is unusable without a region, and Automation without its line.
+     * `executeToolSwitch` seeds them when the tool opens, but loading a version (an
+     * apply, undo, a pick from History) clears them again while the tool stays open.
+     * Seed here too, once the new audio is there.
      */
     useEffect(() => {
-        if (activeTool !== 'pitch' || isPreviewing) return;
-        if (pitchRegions.length > 0 || editorDuration <= 0) return;
-        setPitchRegions([{
-            id: `pitch-init`,
-            start: editorDuration * 0.425, // Middle 15%
-            end: editorDuration * 0.575,
-            semitones: 0,
-            selected: true
-        }]);
-    }, [activeTool, isPreviewing, pitchRegions.length, editorDuration]);
+        if (!isPreviewing) seedTool(activeTool);
+    }, [activeTool, isPreviewing, pitchRegions.length, automationPoints.length, originalBuffer]);
 
     // Sync pitchSemitones with selected region
     useEffect(() => {
@@ -3128,7 +3160,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             });
 
             if (hasChangedBounds) {
-                setPitchRegions(prev => prev.map(r => {
+                setTool('pitchRegions', prev => prev.map(r => {
                     const old = prevPitchRegionsRef.current.find(p => p.id === r.id);
                     if (old && (old.start !== r.start || old.end !== r.end)) {
                         return { ...r, detectedNote: undefined, detectedFreq: undefined, confidence: undefined };
@@ -3142,8 +3174,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
 
     const handlePitchSliderChange = (val: number) => {
         setPitchSemitones(val);
-        setPitchRegions(prev => prev.map(r => r.selected ? { ...r, semitones: val } : r));
-        handleDirtyChange();
+        editTool('pitchRegions', prev => prev.map(r => r.selected ? { ...r, semitones: val } : r));
     };
 
     const handleDetectPitch = async () => {
@@ -3161,7 +3192,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
 
             if (activeRegion && frequency > 0) {
                 const note = audioProcessor.freqToNote(frequency);
-                setPitchRegions(prev => prev.map(r => r.id === activeRegion.id ? {
+                setTool('pitchRegions', prev => prev.map(r => r.id === activeRegion.id ? {
                     ...r,
                     detectedFreq: frequency,
                     detectedNote: note,
@@ -3230,7 +3261,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
 
             setPitchSemitones(0);
             setDetectedPitch(null);
-            setPitchRegions([]);
+            setTool('pitchRegions', NONE);
             setPreviewPitchRegions([]);
             setPreviewDuration(null);
             setIsPreviewing(false);
@@ -3265,7 +3296,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     };
 
     const handleSelectAllPitch = () => {
-        setPitchRegions([{
+        editTool('pitchRegions', [{
             id: 'pitch-all',
             start: 0,
             end: editorDuration,
@@ -3446,6 +3477,9 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             // If nothing changed, we just re-assign the current version. (Handled by parent)
 
             const { start, end } = getEditRegion();
+            // Only markers to write: the audio stays the same.
+            const isWhole = regionState.start <= 0.01 && regionState.end >= originalBuffer.duration - 0.01;
+            const onlyMarkers = isSlicerDirty && isWhole && fadeIn === 0 && fadeOut === 0 && automationPoints.length === 0;
 
             // Optimization: If not dirty, we can just pass the original blob back?
             // Prepare blob for saving
@@ -3494,7 +3528,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                 // Only mark 'trimmed' if we explicitly used "Apply Trim" button? 
                 // "Save to Tape" effectively applies everything.
                 // Let's mark it 'trimmed' if start/end were modified or it's a save.
-                onSave(finalBlob, finalDuration, 'Edited', isDirty, ['trimmed']);
+                onSave(finalBlob, finalDuration, 'Edited', isDirty, ['trimmed'], onlyMarkers);
             }
             showToast(isDirty ? "Version Saved!" : commitLabels.cleanToast, "success");
 
@@ -3659,7 +3693,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     const discardUnappliedTools = async (tools: UnappliedTool[]) => {
         // Read before resetToolState clears it.
         const hadPreview = isPreviewLoadedRef.current;
-        tools.forEach(({ tool }) => resetToolState(tool));
+        tools.forEach(({ tool }) => resetToolState(tool, editTool));
         // The Loop's selection was on the list, so it goes back too. Left in place,
         // the next commit would trim to it.
         if (originalBuffer && tools.some(({ tool }) => tool === 'loop')) {
@@ -3673,6 +3707,13 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     };
 
     // Version Loading Logic
+    const showVersion = (version: AudioVersion) => {
+        // Picked, not reached by undo: it opens as saved.
+        setTrail(t => (t.restore ? { ...t, restore: null } : t));
+        setCurrentBlob(version.blob);
+        setLoadedVersionId(version.id);
+    };
+
     const handleLoadVersion = (version: AudioVersion) => {
         if (!isMounted.current) return;
 
@@ -3683,12 +3724,74 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             setPendingVersion(version);
             setShowUnsavedWarning(true);
         } else {
-            setCurrentBlob(version.blob);
-            setLoadedVersionId(version.id);
+            showVersion(version);
         }
     };
 
-    // ... (rest of effects) ...
+    /*
+     * Undo and redo: first the unsaved edits, then from version to version. Going back
+     * past an Apply brings the edits back as they were just before it, unsaved, so the
+     * next undo carries on from there. See Trail in utils/history.ts.
+     */
+    const canOpenVersion = (id: string) => versions.some(v => v.id === id && v.blob);
+    const isViewingOther = loadedVersionId !== activeVersionId;
+    const undoStop = onAssignVersion && !isViewingOther ? previousStop(trail, canOpenVersion) : undefined;
+    const nextVersion = onAssignVersion && !isViewingOther ? nextStop(trail, edits.value, canOpenVersion, isEditStep) : undefined;
+    // A version that was picked, not saved from these edits: only when nothing is unsaved.
+    const redoStop = nextVersion?.from === undefined && isDirty ? undefined : nextVersion;
+    // With a Mangler take loaded, undo is the Mangler panel's.
+    const canUndo = !mangleTake && (edits.canUndo || isViewingOther || undoStop !== undefined);
+    const canRedo = !mangleTake && (edits.canRedo || redoStop !== undefined);
+
+    /** A tool with unsaved settings undo doesn't cover. A step past them would seem to do nothing, or drop them. */
+    const uncoveredTool = (): ToolId => isEqDirty ? 'eq' : isLimiterDirty ? 'limiter'
+        : listUnappliedTools().some(({ tool }) => tool === 'loop') ? 'loop' : isTrimDirty ? 'trim' : null;
+
+    const stepHistory = (back: boolean, held = false) => {
+        const inDialog = showUnsavedWarning || pendingTool !== undefined || unappliedPrompt !== null || showDeleteConfirm || showMoveConfirm || showPoolCopyPrompt;
+        if (mangleTake || inDialog || isProcessing || !originalBuffer) return;
+
+        const hasEdit = back ? edits.canUndo : edits.canRedo;
+        const uncovered = uncoveredTool();
+        if (uncovered && (uncovered === activeTool || !hasEdit)) {
+            if (!held) showToast(`Undo doesn't cover ${TOOL_LABELS[uncovered]} settings. Use Reset Tool.`, "warning");
+            return;
+        }
+
+        if (hasEdit) {
+            const { present } = (back ? undone : redone)(edits.history);
+            const changed = changedEdit(edits.value, present);
+            // The region's bounds jump: not a reason to clear the note that belongs to it.
+            prevPitchRegionsRef.current = present.pitchRegions;
+            if (back) edits.undo(); else edits.redo();
+            if (changed && EDIT_TOOL[changed] !== activeTool) executeToolSwitch(EDIT_TOOL[changed]);
+            if (isPreviewLoadedRef.current && currentBlob) {
+                setIsPlaying(false);
+                clearPreviewFlags();
+                void loadSourceBlob(currentBlob);
+            }
+            return;
+        }
+
+        // A held key stops at the last edit: a version is a step to take on purpose.
+        if (held) return;
+        const versionName = (id: string) => versions.find(v => v.id === id)?.description || 'Edited Version';
+        if (back && isViewingOther) {
+            const active = versions.find(v => v.id === activeVersionId);
+            if (active?.blob) showVersion(active);
+            return;
+        }
+        const stop = back ? undoStop : redoStop;
+        if (!stop || !onAssignVersion) return;
+        const next = back ? wentBack(trail, edits.history, canOpenVersion) : wentForward(trail, edits.history);
+        setTrail(next);
+        onAssignVersion(stop.id, true);
+        const pending = next.restore?.history;
+        const changed = pending?.past.length ? changedEdit(pending.past[0], pending.present) : undefined;
+        if (changed && EDIT_TOOL[changed] !== activeTool) executeToolSwitch(EDIT_TOOL[changed]);
+        showToast(back ? `Back to "${versionName(stop.id)}". Redo brings "${versionName(activeVersionId)}" back.` : `Forward to "${versionName(stop.id)}"`, "success");
+    };
+    useUndoKeys(held => stepHistory(true, held), held => stepHistory(false, held), !isCovered);
 
     // Preview Logic
     const togglePreview = (v: AudioVersion, e: React.MouseEvent) => {
@@ -3806,6 +3909,20 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
      */
     const commitClean = !isDirty && loadedVersionId === activeVersionId;
 
+    /** Beside the shortcuts, or on a phone at the end of the zoom row, which has the room. */
+    const undoButtons = (
+        <div className="flex items-center shrink-0">
+            <button type="button" onClick={() => stepHistory(true)} disabled={!canUndo} title="Undo (Ctrl+Z)" aria-label="Undo"
+                className="p-1 rounded text-gray-400 hover:text-white hover:bg-gray-800 transition-colors disabled:opacity-30 disabled:pointer-events-none">
+                <Undo2 size={14} />
+            </button>
+            <button type="button" onClick={() => stepHistory(false)} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"
+                className="p-1 rounded text-gray-400 hover:text-white hover:bg-gray-800 transition-colors disabled:opacity-30 disabled:pointer-events-none">
+                <Redo2 size={14} />
+            </button>
+        </div>
+    );
+
     return (
         <div className="fixed inset-0 bg-black/90 backdrop-blur flex items-center justify-center z-50 p-6 phone:p-0">
             <style>{`
@@ -3919,8 +4036,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                             <button
                                 onClick={() => {
                                     if (pendingVersion) {
-                                        setCurrentBlob(pendingVersion.blob);
-                                        setLoadedVersionId(pendingVersion.id);
+                                        showVersion(pendingVersion);
                                         setShowUnsavedWarning(false);
                                         setPendingVersion(null);
                                     }
@@ -4408,6 +4524,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                             fileId={metadata?.id || slot.fileId}
                                             name={slot.name}
                                             hasTake={isMangleDirty}
+                                            isCovered={isCovered}
                                             disabled={isProcessing}
                                             onTake={handleMangleTake}
                                             importSlices={mangleImport}
@@ -4525,12 +4642,10 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                         })()}
                                                         onChange={(e) => {
                                                             const newVal = Number(e.target.value);
-                                                            setAutomationPoints(automationPoints.map(p => p.selected ? { ...p, value: newVal } : p));
-                                                            handleDirtyChange();
+                                                            editTool('automationPoints', points => points.map(p => p.selected ? { ...p, value: newVal } : p));
                                                         }}
                                                         onDoubleClick={() => {
-                                                            setAutomationPoints(automationPoints.map(p => p.selected ? { ...p, value: 1.0 } : p));
-                                                            handleDirtyChange();
+                                                            editTool('automationPoints', points => points.map(p => p.selected ? { ...p, value: 1.0 } : p));
                                                         }}
                                                         onMouseEnter={() => setHelpText("Adjust Selected Point Value (DBL-Click to Reset)")}
                                                         onMouseLeave={() => setHelpText("")}
@@ -4546,11 +4661,10 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                             <button onClick={() => {
                                                                 if (hasPointAtPlayhead) return;
                                                                 const id = `pt-${Date.now()}`;
-                                                                setAutomationPoints(prev => [
+                                                                editTool('automationPoints', prev => [
                                                                     ...prev.map(p => ({ ...p, selected: false })),
                                                                     { id, time: currentTime, value: 1.0, selected: true }
                                                                 ]);
-                                                                handleDirtyChange();
                                                             }}
                                                                 title={hasPointAtPlayhead ? "Already Added" : "add point at playhead"}
                                                                 disabled={hasPointAtPlayhead}
@@ -4562,15 +4676,14 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                     })()}
 
                                                     <button onClick={() => {
-                                                        setAutomationPoints(automationPoints.filter(p => !p.selected || p.id === 'start' || p.id === 'end'));
-                                                        handleDirtyChange();
+                                                        editTool('automationPoints', points => points.filter(p => !p.selected || p.id === 'start' || p.id === 'end'));
                                                     }}
                                                         className="p-1.5 rounded bg-gray-800 hover:bg-red-600 text-gray-400 hover:text-white transition-colors"
                                                         onMouseEnter={() => setHelpText("Delete Selected Points")}
                                                         onMouseLeave={() => setHelpText("")}
                                                     ><Trash2 size={14} /></button>
 
-                                                    <button onClick={() => setSmooth(!smooth)}
+                                                    <button onClick={() => editTool('smooth', !smooth)}
                                                         className={`p-1.5 rounded transition-colors ${smooth ? 'bg-synthux-orange text-white' : 'bg-gray-800 text-gray-400 hover:text-white'}`}
                                                         onMouseEnter={() => setHelpText(smooth ? "Disable Smooth Curves" : "Enable Smooth Curves")}
                                                         onMouseLeave={() => setHelpText("")}
@@ -5035,8 +5148,8 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                         <span className="text-amber-400">{(cutCrossfade * 1000).toFixed(0)}ms</span>
                                                     </div>
                                                     <input type="range" min="0" max="0.1" step="0.001" value={cutCrossfade}
-                                                        onChange={(e) => setCutCrossfade(Number(e.target.value))}
-                                                        onDoubleClick={() => setCutCrossfade(0.01)}
+                                                        onChange={(e) => editTool('cutCrossfade', Number(e.target.value))}
+                                                        onDoubleClick={() => editTool('cutCrossfade', 0.01)}
                                                         onMouseEnter={() => setHelpText("Crossfade at cut seams (DBL-Click to Reset)")}
                                                         onMouseLeave={() => setHelpText("")}
                                                         className="w-20 h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-amber-400"
@@ -5084,7 +5197,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                     onMouseEnter={() => setHelpText("Apply Cuts & Create Version")}
                                                     onMouseLeave={() => setHelpText("")}
                                                 ><Check size={12} /> Apply</button>
-                                                <button onClick={() => { setCutRegions([]); setCutCrossfade(0.01); if (isPreviewingCut && wavesurfer.current && currentBlob) { loadSourceBlob(currentBlob); setIsPreviewingCut(false); } handleDirtyChange(); }}
+                                                <button onClick={() => { editTool('cutRegions', NONE); editTool('cutCrossfade', 0.01); if (isPreviewingCut && wavesurfer.current && currentBlob) { loadSourceBlob(currentBlob); setIsPreviewingCut(false); } }}
                                                     disabled={!isCutterDirty}
                                                     className={`flex items-center gap-2 px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wider transition-colors ${!isCutterDirty ? 'opacity-50 cursor-not-allowed bg-gray-900 text-gray-600 border border-gray-800' : 'bg-gray-800 hover:bg-red-900/50 text-red-400 border border-transparent hover:border-red-900/30'}`}
                                                     onMouseEnter={() => setHelpText("Clear All Cut Regions")}
@@ -5238,7 +5351,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                         )}
                                                     </button>
 
-                                                    <button onClick={() => { setSlicePoints(initialSlicePoints || []); setTempo(initialTempo); handleDirtyChange(); }}
+                                                    <button onClick={() => { editTool('slicePoints', initialSlicePoints); editTool('tempo', initialTempo); }}
                                                         disabled={!isSlicerDirty}
                                                         className={`flex items-center gap-2 px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wider transition-colors ${!isSlicerDirty ? 'opacity-50 cursor-not-allowed bg-gray-900 text-gray-600 border border-gray-800' : 'bg-gray-800 hover:bg-red-900/50 text-red-400 border border-transparent hover:border-red-900/30'}`}
                                                         onMouseEnter={() => setHelpText("Revert to file's original slices")}
@@ -5263,7 +5376,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
 
                                                     <div className="h-6 w-px bg-gray-800 phone:hidden"></div>
 
-                                                    <BpmInput value={tempo} onChange={setTempo} />
+                                                    <BpmInput value={tempo} onChange={(bpm) => editTool('tempo', bpm)} />
 
                                                     <div className="h-6 w-px bg-gray-800 phone:hidden"></div>
 
@@ -5362,7 +5475,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                 <div className="flex flex-col gap-1">
                                                     <input type="range" min="-12" max="12" step="1" value={pitchSemitones}
                                                         onChange={(e) => handlePitchSliderChange(parseInt(e.target.value))}
-                                                        onDoubleClick={() => setPitchSemitones(0)}
+                                                        onDoubleClick={() => handlePitchSliderChange(0)}
                                                         onMouseEnter={() => setHelpText("Pitch Shift in Semitones (DBL-Click to Reset)")}
                                                         onMouseLeave={() => setHelpText("")}
                                                         className="w-32 h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-synthux-blue"
@@ -5403,7 +5516,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                     <Check size={12} /> Apply
                                                 </button>
 
-                                                <button onClick={() => { setPitchRegions([]); setPitchSemitones(0); if (isPreviewing) handleResetPitch(); handleDirtyChange(); }}
+                                                <button onClick={() => { editTool('pitchRegions', NONE); setPitchSemitones(0); if (isPreviewing) handleResetPitch(); }}
                                                     disabled={!isPitchDirty}
                                                     className={`flex items-center gap-2 px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wider transition-colors ${!isPitchDirty ? 'opacity-50 cursor-not-allowed bg-gray-900 text-gray-600 border border-gray-800' : 'bg-gray-800 hover:bg-red-900/50 text-red-400 border border-transparent hover:border-red-900/30'}`}
                                                     onMouseEnter={() => setHelpText("Reset Pitch Tool")}
@@ -5511,6 +5624,8 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                         <div className="mb-2 text-[10px] font-bold uppercase tracking-widest text-gray-500">Shortcuts</div>
                                         {([
                                             ['Space', 'Play / pause'],
+                                            ['Ctrl + Z', 'Undo'],
+                                            ['Ctrl + Shift + Z', 'Redo'],
                                             ['Ctrl + scroll', 'Horizontal zoom'],
                                             ['Alt + scroll', 'Wave height'],
                                             ['Shift + scroll', 'dB zoom'],
@@ -5523,6 +5638,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                         ))}
                                     </div>
                                 </div>
+                                {!isPhone && undoButtons}
                                 {(() => {
                                     const duration = regionState.end - regionState.start;
                                     const isTrimOverLimit = duration > 42.01;
@@ -5638,6 +5754,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                     className="w-[150px] phone:w-14 h-1.5 bg-gray-700 rounded-lg appearance-none cursor-pointer"
                                 />
                                 <button onClick={handleZoomIn} className="p-1 hover:bg-gray-800 rounded text-gray-400 hover:text-white"><ZoomIn size={16} /></button>
+                                {isPhone && undoButtons}
                             </div>
                         </div>
 
@@ -5664,8 +5781,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                             seekEditor(t);
                                         }}
                                         onPointsChange={(pts) => {
-                                            setAutomationPoints(pts);
-                                            handleDirtyChange();
+                                            editTool('automationPoints', pts);
                                         }}
                                         className="w-full z-30"
                                     />
@@ -5698,8 +5814,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                             height={waveHeight}
                                             active={activeTool === 'automation'}
                                             onPointsChange={(pts) => {
-                                                setAutomationPoints(pts);
-                                                handleDirtyChange();
+                                                editTool('automationPoints', pts);
                                                 // Auto-enable panel if adding points
                                                 if (pts.length > 0 && activeTool !== 'automation') {
                                                     setActiveTool('automation');
@@ -5717,10 +5832,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                             duration={editorDuration}
                                             width={contentWidth}
                                             height={waveHeight}
-                                            onRegionsChange={(updated) => {
-                                                setCutRegions(updated);
-                                                handleDirtyChange();
-                                            }}
+                                            onRegionsChange={(updated) => editTool('cutRegions', updated)}
                                             active={activeTool === 'cutter'}
                                             isPreviewing={isPreviewingCut}
                                             pickSlices={pickingSlices}
@@ -5749,10 +5861,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                 width={contentWidth}
                                                 height={waveHeight}
                                                 maxSlices={100}
-                                                onPointsChange={(points) => {
-                                                    setSlicePoints(points);
-                                                    handleDirtyChange();
-                                                }}
+                                                onPointsChange={(points) => editTool('slicePoints', points)}
                                                 active={activeTool === 'slicer'}
                                                 activeSliceIdx={activeSliceIdx}
                                                 onActiveSliceChange={setActiveSliceIdx}
@@ -5779,7 +5888,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                             duration={isPreviewing && previewDuration ? previewDuration : editorDuration}
                                             width={contentWidth}
                                             height={waveHeight}
-                                            onRegionsChange={setPitchRegions}
+                                            onRegionsChange={(updated) => editTool('pitchRegions', updated)}
                                             active={activeTool === 'pitch'}
                                             currentPitch={pitchSemitones}
                                             isPreviewing={isPreviewing && activeTool === 'pitch'}

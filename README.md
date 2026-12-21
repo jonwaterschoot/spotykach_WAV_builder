@@ -51,6 +51,7 @@ The app opens on a hub, grouped by what you came to do:
     -   **Normalize**: Boost or lower the file's peak or RMS level to a target value.
     -   **Cutter**: Cut out unwanted sections and merge remaining pieces with a crossfade. In a sliced file, *Pick slices* cuts whole slices with a click.
     -   **Slicer / Cue**: Up to 255 slices with keyboard/MIDI auditioning. *Cut slice* takes a slice's audio out of the file. They reach the card as cue points, which the Spotykach's slice mode plays.
+    -   **Undo and redo**: Ctrl+Z and Ctrl+Shift+Z step through markers, cuts, volume and pitch edits, then back through the saved versions. The settings of Trim/Fade, EQ, Limiter and Loop are not covered yet.
     -   **Stereo**: split stereo files into two mono files with visual feedback of the two channels.
     -   **Mangler**: a new take from random snippets of the open file, with a cue point at each snippet.
 -   **Sample Browser**:
@@ -156,7 +157,7 @@ Full detail in [docs/deployment_guidelines.md](docs/deployment_guidelines.md).
 
 - **Onboarding**: Improved first-run flow explaining projects and tapes before entering the app.
 - **Editor UX**: Clearer destructive-workflow messaging, "Done" close button, improved history panel.
-- **History & Trashcan** *(under consideration)*: Temporary trashcan for deleted files; Undo/Redo for editor actions.
+- **History & Trashcan** *(under consideration)*: Temporary trashcan for deleted files; undo and redo on the tapes and in the pool.
 - **Right-Click Context Menu**: Quick actions (Edit, Move, Delete, Show in browser) on sample cards.
 - **SD Card: Prepare empty project**: Erase/format SD card with warnings and content comparison.
 - **Sync User Library**: Sync personal sample library to SD card *(almost done — needs final testing)*.
