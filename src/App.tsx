@@ -5385,7 +5385,7 @@ function App({ onExitToHub }: AppProps) {
                   `}
                 >
                   <StickyNote size={14} strokeWidth={2.5} />
-                  <span className="hidden md:inline">Notes</span>
+                  <span className="hidden lg:inline">Notes</span>
                 </button>
 
                 <div className="h-5 w-px bg-gray-800 mx-0.5" />
