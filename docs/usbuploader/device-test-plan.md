@@ -287,8 +287,12 @@ Before starting: back up the SD card's `SK` folder, close any DAW, use a direct 
 29. Connect, then Copy diagnostics. HELLO reports **1.4.2**, and each `serial connect` or `serial disconnect` event shows **once**.
 30. Pull the cable while connected, plug it back in and connect again: it works, and the diagnostics name each step.
 31. Push a file, push again (skipped), download, delete, and read and write `config.txt`.
-32. Cue points, over USB. Put a sample with one slice marker at 0 in a slot, and a sliced sample in another. Build, disconnect, connect and open Import / Build again: both slots are in sync and nothing is sent.
-33. A card WAV Builder 4.7.0 wrote, with a lone marker at 0 in one slot: that slot is written once more, then stays in sync. No conflict.
+32. Cue points, over USB. Two samples, each in its own slot:
+    - **A lone marker at 0.** In the editor's Slicer, add one marker, type `0` in its time field and press **Save to File**. The marker disappears: the editor hides a marker at 0, but the file has it, and History lists "Sliced (1 markers)". A marker placed by hand next to 0 is not the same: from 0.5 ms on it makes an ordinary file with two slices.
+    - **A sliced sample**, with a few markers.
+
+    Build, disconnect, connect and open Import / Build again: both slots are in sync and nothing is sent.
+33. A slot WAV Builder 4.7.0 wrote. On the live site (still 4.7.0), put the sample with the lone marker at 0 in an empty slot, build and save the project. Open that project in this build and connect: that slot is written once more, then stays in sync. No conflict.
 34. The sliced sample from step 32 plays the same slices as in Studio, with Cue points on Snap.
 35. The firmware texts say 1.4.2 and the link opens the 1.4.2 page: Settings ▸ System ▸ USB transfer, the card route info, Help ▸ USB Transfer.
 
