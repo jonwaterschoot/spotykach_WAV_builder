@@ -66,32 +66,6 @@ const STEPS: [RegExp, string][] = [
     [/^opening the serial port/, 'Opening the serial port (HELLO)'],
 ];
 
-type SerialEvents = {
-    addEventListener(type: string, listener: (e: Event) => void): void;
-    removeEventListener(type: string, listener: (e: Event) => void): void;
-};
-
-/**
- * Runs `connect` with the serial port's plug and unplug events in the trace too:
- * they show when the device switched, which the package's steps can't see.
- */
-const withSerialEvents = async <T>(trace: (line: string) => void, connect: () => Promise<T>): Promise<T> => {
-    const serial = (navigator as unknown as { serial?: SerialEvents }).serial;
-    const onEvent = (e: Event) => {
-        const info = (e.target as unknown as { getInfo?: () => { usbVendorId?: number; usbProductId?: number } }).getInfo?.() ?? {};
-        const hex = (n?: number) => n === undefined ? '?' : n.toString(16).padStart(4, '0');
-        trace(`serial ${e.type} ${hex(info.usbVendorId)}:${hex(info.usbProductId)}`);
-    };
-    serial?.addEventListener('connect', onEvent);
-    serial?.addEventListener('disconnect', onEvent);
-    try {
-        return await connect();
-    } finally {
-        serial?.removeEventListener('connect', onEvent);
-        serial?.removeEventListener('disconnect', onEvent);
-    }
-};
-
 /** Starts a new trace; the returned function logs to it, and only while it's the latest. */
 const startTrace = (what: string): ((line: string) => void) => {
     trace = [];
@@ -131,6 +105,9 @@ type Link = typeof import('@synthuxacademy/spotykach-transfer');
  * Runs `first`, and once more as a plain connect if HELLO went unanswered. On
  * macOS the first HELLO after the switch can go unanswered, while a second one
  * on the same port, the device still waiting, gets through.
+ *
+ * `usb-transfer` 1.3.0 reopens the port itself after 1 s without an answer, so this
+ * should no longer run. It goes once that is seen working on a Mac (PROTOCOL.md).
  */
 const withHelloRetry = async (
     link: Link,
@@ -179,8 +156,7 @@ export const usbSession = {
         const attemptLog = startTrace('connect');
         const link = await loadLink();
         try {
-            const backend = await adopt(await withSerialEvents(attemptLog,
-                () => withHelloRetry(link, attemptLog, () => link.connect({ onStep: attemptLog }))));
+            const backend = await adopt(await withHelloRetry(link, attemptLog, () => link.connect({ onStep: attemptLog })));
             endTrace(null);
             return backend;
         } catch (e) {
@@ -198,8 +174,7 @@ export const usbSession = {
         const attemptLog = startTrace('authorise port');
         const link = await loadLink();
         try {
-            const backend = await adopt(await withSerialEvents(attemptLog,
-                () => withHelloRetry(link, attemptLog, () => link.authorizePort({ onStep: attemptLog }))));
+            const backend = await adopt(await withHelloRetry(link, attemptLog, () => link.authorizePort({ onStep: attemptLog })));
             endTrace(null);
             return backend;
         } catch (e) {
