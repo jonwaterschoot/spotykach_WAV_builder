@@ -5,7 +5,7 @@ import { hashBlob } from './assetUtils';
 import type { CardBackend, CardFileStore, SlotDescriptor } from '../lib/card/cardBackend';
 import { readCardSlots, slotFile, slotKey } from '../lib/card/cardBackend';
 import { checkCardSnapshot, listedFingerprint, slotMatchesSnapshot } from '../lib/card/cardSnapshot';
-import { audioHashOf, DEVICE_MAX_FRAMES, sameFingerprint } from '../lib/audio/slotFile';
+import { audioHashOf, DEVICE_MAX_FRAMES, sameFingerprint, slotCueFrames } from '../lib/audio/slotFile';
 import type { SlotFile } from '../lib/audio/slotFile';
 import type { SnapshotCheck } from '../lib/card/cardSnapshot';
 
@@ -80,12 +80,12 @@ const localFrames = async (blob: Blob): Promise<number | undefined> => {
 
 /**
  * The name and cue count a version's slot file would get (see `exportSDStructure`):
- * `INAM` cut to 64 bytes, and the slice points that fall inside `frames`.
+ * `INAM` cut to 64 bytes, and the slice points the device keeps inside `frames`.
  */
 const slotFileMeta = async (file: FileRecord, version: AudioVersion, frames: number): Promise<{ name: string; cues: number }> => {
     const { versionSlices } = await import('./exportUtils');
     const slices = (await versionSlices(file, version)).slicePoints ?? [];
-    const cues = cueFramesOf(slices, 48000, frames).length;
+    const cues = slotCueFrames(slices, frames).length;
     const name = new TextDecoder().decode(utf8Truncate(file.name || file.originalName, MAX_INAM_BYTES));
     return { name, cues };
 };
@@ -213,7 +213,7 @@ export interface SyncDiff {
 
 
 import type { WavMetadata } from '../types';
-import { cueFramesOf, MAX_INAM_BYTES, readWavHeaderInfo, utf8Truncate } from '../lib/audio/wavHeader';
+import { MAX_INAM_BYTES, readWavHeaderInfo, utf8Truncate } from '../lib/audio/wavHeader';
 
 /**
  * Our metadata from a WAV: `ICMT` (id, hash, processing, tempo), `INAM` (name),

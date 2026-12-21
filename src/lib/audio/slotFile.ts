@@ -19,6 +19,8 @@ export const DEVICE_MAX_FRAMES = 2016000;
 /** The device reads at most this many cue points from a file. */
 export const DEVICE_MAX_CUES = MAX_FILE_CUES;
 const SAMPLE_RATE = 48000;
+/** The firmware's `kMinCuePointDistance`, 1 ms in frames. */
+const MIN_CUE_DISTANCE = 48;
 const BLOCK = 8; // stereo float32
 
 /** What the slot list says about a slot, and what we compare with the card snapshot. */
@@ -69,9 +71,26 @@ export const audioHashOf = async (wav: Blob, maxFrames = DEVICE_MAX_FRAMES): Pro
 };
 
 /**
+ * Slice points in seconds as the cue frames of a slot file: `cueFramesOf`, without the
+ * ones the device drops since firmware 1.4.2 (`finalize_cue_points`). Those are cues
+ * within 1 ms of the previous one or of the end, and a lone cue, which makes no slice.
+ * Its slot list counts what is left, so a file with more cues than that would look
+ * changed, and be written again, on every sync.
+ */
+export const slotCueFrames = (slicePoints: readonly number[] | undefined, frames: number): number[] => {
+    const kept: number[] = [];
+    for (const frame of cueFramesOf(slicePoints, SAMPLE_RATE, frames)) {
+        if (frame + MIN_CUE_DISTANCE > frames) break;
+        if (kept.length && frame - kept[kept.length - 1] < MIN_CUE_DISTANCE) continue;
+        kept.push(frame);
+    }
+    return kept.length < 2 ? [] : kept;
+};
+
+/**
  * A slot file from a 48 kHz stereo float WAV (a project version, or what Studio's
- * conversion made of one). Cut at `maxFrames`; slice points past the cut, and past
- * the device's 255, are dropped.
+ * conversion made of one). Cut at `maxFrames`; slice points past the cut, past the
+ * device's 255, and the ones it doesn't slice by (`slotCueFrames`) are dropped.
  */
 export const toSlotFile = async (
     wav: Blob,
@@ -90,7 +109,7 @@ export const toSlotFile = async (
         right[i] = interleaved[i * 2 + 1];
     }
 
-    const cues = cueFramesOf(slicePoints, SAMPLE_RATE, pcm.frames);
+    const cues = slotCueFrames(slicePoints, pcm.frames);
 
     const bytes = encodeWav({ left, right, cues, name });
     const written = inspectWav(bytes);

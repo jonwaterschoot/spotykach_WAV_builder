@@ -11,7 +11,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { checkUploadable, inspectWav, isFileName, MAX_FILE_SIZE, SLOT_LOADABLE, SLOT_OCCUPIED } from '@synthuxacademy/spotykach-transfer';
+import { checkUploadable, encodeWav, inspectWav, isFileName, MAX_FILE_SIZE, SLOT_LOADABLE, SLOT_OCCUPIED } from '@synthuxacademy/spotykach-transfer';
 import { UsbBackend } from '../src/lib/usb/usbBackend';
 import { FolderBackend } from '../src/lib/card/folderBackend';
 import { exportSDStructure } from '../src/utils/exportUtils';
@@ -61,15 +61,21 @@ const project = (): AppState => {
     return s;
 };
 
+const sliced = (wav: { cues: number[]; frames: number } | null) => {
+    const kept = (wav?.cues ?? []).reduce<number[]>((k, c) =>
+        c + 48 > wav!.frames || (k.length && c - k[k.length - 1] < 48) ? k : [...k, c], []);
+    return kept.length < 2 ? 0 : kept.length;
+};
 const info = {
     protoMajor: 1, protoMinor: 0, tapes: 6, slots: 6, tapeNames: 'BGPRTY', maxChunk: 4096,
     maxFrames: 2016000, maxCues: 255, totalKiB: 16_000_000, freeKiB: 15_000_000, firmware: '1.3.1',
 };
 /**
  * `protoMinor: 1` is firmware with the settings commands (1.4.0.b4 and later), `2`
- * with the small-file commands (1.4.0.b5 and later).
+ * with the small-file commands (1.4.0.b5 and later). `slicedCues` lists cues as
+ * firmware 1.4.2 does (`finalize_cue_points`): only the ones it slices by.
  */
-const device = ({ protoMinor = 0 } = {}) => {
+const device = ({ protoMinor = 0, slicedCues = false } = {}) => {
     const files = new Map<string, Uint8Array>();
     const calls = { upload: 0, readSlot: 0, download: 0, configWrite: 0, fileWrite: 0 };
     const config = { text: null as string | null };
@@ -94,7 +100,7 @@ const device = ({ protoMinor = 0 } = {}) => {
                 const f = files.get(`${t}:${s}`);
                 const i = f ? inspectWav(f) : null;
                 out.push({ tape: t, slot: s, flags: f ? SLOT_OCCUPIED | SLOT_LOADABLE : 0, fileSize: f?.length ?? 0,
-                    frames: i?.frames ?? 0, sampleRate: i?.sampleRate ?? 0, cues: i?.cues.length ?? 0, channels: 2, bits: 32, name: i?.name ?? '' });
+                    frames: i?.frames ?? 0, sampleRate: i?.sampleRate ?? 0, cues: (slicedCues ? sliced(i) : i?.cues.length) ?? 0, channels: 2, bits: 32, name: i?.name ?? '' });
             }
             return out;
         },
@@ -263,6 +269,55 @@ const run = async () => {
         const named: AppState = { ...withRec, files: { ...withRec.files, rec: { ...recorded, name: 'field recording' } } };
         diff = await calculateSyncDiff(named, dev.backend);
         check(diff.slots.Green1.status === 'MATCH' && diff.slots.Green1.staleHeader === true, 'renamed in the app: a header update writes the name');
+    }
+
+    console.log('\nUSB: firmware 1.4.2 lists only the cues it slices by');
+    {
+        const only = (files: Record<string, FileRecord>): AppState => {
+            const s: any = { ...project(), files, cardSnapshot: undefined };
+            const ids = Object.keys(files);
+            s.tapes.Blue.slots = s.tapes.Blue.slots.map((x: any, i: number) => ({ ...x, fileId: ids[i] ?? null }));
+            return s;
+        };
+        const marked = only({
+            lone: record('lone', 'LONE', 1, 200, [0]),
+            // 48,019 frames, so the marker at 1 s is 19 before the end. Slice points are read
+            // back rounded to 1 ms, so two of them are never closer than the device's 1 ms.
+            tail: record('tail', 'TAIL', 1.0004, 300, [0, 0.5, 1]),
+        });
+        const both = ['Blue1', 'Blue2'];
+        const says = () => both.map(k => `${diff.slots[k].status}/${diff.slots[k].match}${diff.slots[k].staleHeader ? '/stale' : ''}`).join(' ');
+        const inSync = () => both.every(k => diff.slots[k].status === 'MATCH' && diff.slots[k].match === 'snapshot' && !diff.slots[k].staleHeader);
+        for (const slicedCues of [false, true]) {
+            const dev = device({ slicedCues });
+            const snap = (await build(marked, dev.backend))!;
+            await dev.backend.listSlots();
+            const after = { ...marked, cardSnapshot: snap };
+            diff = await calculateSyncDiff(after, dev.backend);
+            check(inSync(), `a lone marker, and one under 1 ms from the end: in sync on ${slicedCues ? '1.4.2' : '1.4.1'}`, says());
+            dev.calls.upload = 0;
+            await build(after, dev.backend);
+            check(dev.calls.upload === 0, 'and a second build sends nothing', String(dev.calls.upload));
+        }
+
+        // A card and snapshot from before `slotCueFrames`, with every marker in the file and counted.
+        const dev = device({ slicedCues: true });
+        const slots: any = {};
+        const written: [string, string, number, number, number, number[]][] = [['lone', '0:0', 1, 200, 1, [0]], ['tail', '0:1', 1.0004, 300, 2, [0, 24000, 48000]]];
+        for (const [id, at, seconds, hz, slot, cues] of written) {
+            const f = new Float32Array(pcm(seconds, hz).buffer).filter((_, i) => i % 2 === 0);
+            const file = encodeWav({ left: f, right: f, cues, name: `${id}.wav` });
+            dev.files.set(at, file);
+            slots[`Blue${slot}`] = { ...(await importedSnapshotSlot(id, new Blob([file as BlobPart]) as File, undefined, 'usb'))!, cues: cues.length };
+        }
+        const before: AppState = { ...marked, cardSnapshot: { updatedAt: '', slots } };
+        diff = await calculateSyncDiff(before, dev.backend);
+        check(both.every(k => diff.slots[k].status === 'MATCH' && diff.slots[k].staleHeader), 'a card from before: a header update, no conflict', says());
+        dev.calls.upload = 0;
+        const now = { ...before, cardSnapshot: (await build(before, dev.backend))! };
+        await dev.backend.listSlots();
+        diff = await calculateSyncDiff(now, dev.backend);
+        check(dev.calls.upload === 2 && inSync(), 'written once, then in sync', `${dev.calls.upload} ${says()}`);
     }
 
     console.log('\nUSB: a preset write leaves the slots it does not fill');

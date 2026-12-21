@@ -9,9 +9,11 @@
  *
  *   - release firmware: wav_header() + Card::read_audio() cue tail read
  *     (Synthux-Academy/Spotykach main @ 7da8061, src/memory/wav.cpp, src/hw/card.cpp)
- *   - uploader firmware: the same load path with its fixes, plus wav_info() /
- *     wav_cue_count() as used by the USB LIST command
- *     (uploader @ 550d80b, src/memory/wav.cpp, src/transfer/service.cpp)
+ *   - uploader firmware, the ones with USB transfer: the same load path with its
+ *     fixes, finalize_cue_points(), and the USB LIST command's wav_info() and cue
+ *     count (firmware 1.4.2, main @ 010b7f8, src/memory/wav.cpp, src/hw/card.cpp,
+ *     src/transfer/service.cpp). Up to 1.4.1, LIST sent the raw number of cues in
+ *     the file, and the loader kept every one of them
  *
  * When upstream moves, re-port the functions below and update these commits
  * (see docs/usbuploader/usb-transfer-plan.md, "Tracking upstream").
@@ -26,9 +28,10 @@
 
 const KCHUNK = 32768;           // Card::kChunk, both branches
 const LIST_HEADER_READ = 4096;  // service.cpp kListHeaderRead
-const LIST_TAIL_READ = 8192;    // service.cpp kListTailRead
+const SECTOR = 512;             // Card::kSectorSize
 const MAX_NAME_LENGTH = 64;     // service.cpp kMaxNameLength
 const MAX_FILE_CUES = 255;      // config.h kMaxFileCuePoints (uploader)
+const MIN_CUE_DISTANCE = 48;    // config.h kMinCuePointDistance (1.4.2)
 // Deck buffer size passed as cue_limit / body_size. Assumed here; HELLO's
 // max_frames reports the real figure. Only the cue-before-data vector depends on it.
 const DECK_BODY_BYTES = 16 * 1024 * 1024;
@@ -137,7 +140,7 @@ function loadOnMain(file) {
 }
 
 // ---------------------------------------------------------------------------
-// Uploader firmware (uploader @ 550d80b)
+// Uploader firmware (1.4.2, main @ 010b7f8)
 // ---------------------------------------------------------------------------
 
 function upReadCuePoints(b, size, limit, cursor) {
@@ -202,6 +205,23 @@ function upWavHeader(b, size, cueLimit, state) {
     return foundFmt && foundData ? h : null;
 }
 
+/** Card::_read_from: a chunk read from the sector below `pos`, the head skipped. */
+const readFrom = (file, pos) => readAt(file, pos, KCHUNK - (pos % SECTOR));
+
+/**
+ * finalize_cue_points(), without the end slice it appends: drops points within 1 ms
+ * of the previous one or of the end (or past it). None when fewer than two are left.
+ */
+function finalizeCuePoints(points, frames) {
+    const kept = [];
+    for (const point of points) {
+        if (point + MIN_CUE_DISTANCE > frames) break;
+        if (kept.length && point - kept[kept.length - 1] < MIN_CUE_DISTANCE) continue;
+        kept.push(point);
+    }
+    return kept.length < 2 ? [] : kept;
+}
+
 /** Card::init_read_audio + read_audio on uploader firmware. */
 function loadOnUploader(file) {
     const state = { cues: [] };
@@ -214,9 +234,9 @@ function loadOnUploader(file) {
     const offset = Math.min(audioSize, Math.max(0, file.length - h.headerSize));
     const frames = Math.floor(offset * 0.125);
 
-    const tail = readAt(file, h.headerSize + h.dataSize + (h.dataSize % 2), KCHUNK);
+    const tail = readFrom(file, h.headerSize + h.dataSize + (h.dataSize % 2));
     upFindCuePoints(tail.buf, frames, tail.got, state);
-    return { ok: true, frames, cues: state.cues };
+    return { ok: true, frames, cues: finalizeCuePoints(state.cues, frames) };
 }
 
 function readInfoName(b, cursor, end) {
@@ -237,7 +257,7 @@ function readInfoName(b, cursor, end) {
 
 function wavInfo(b, size) {
     if (size < 12 || fourcc(b, 0) !== 'RIFF' || fourcc(b, 8) !== 'WAVE') return null;
-    const info = { cueCount: 0, name: new Uint8Array(0) };
+    const info = { name: new Uint8Array(0) };
     let foundFmt = false;
     let cursor = 12;
     while (cursor + 8 <= size) {
@@ -258,26 +278,12 @@ function wavInfo(b, size) {
         } else if (id === 'LIST' && body + 4 <= size && fourcc(b, body) === 'INFO') {
             const name = readInfoName(b, body + 4, Math.min(body + chunkSize, size));
             if (name) info.name = name;
-        } else if (id === 'cue ' && body + 4 <= size) {
-            info.cueCount = Math.min(u32(b, body), 0xffff);
         }
         const next = body + chunkSize + (chunkSize % 2);
         if (next > size) break;
         cursor = next;
     }
     return null;
-}
-
-function wavCueCount(b, size) {
-    let cursor = 0;
-    while (cursor + 8 <= size) {
-        const chunkSize = u32(b, cursor + 4);
-        if (fourcc(b, cursor) === 'cue ' && cursor + 12 <= size) return Math.min(u32(b, cursor + 8), 0xffff);
-        const next = cursor + 8 + chunkSize + (chunkSize % 2);
-        if (next > size) break;
-        cursor = next;
-    }
-    return 0;
 }
 
 /** Service::_list_entry: what the USB LIST command reports for one slot. */
@@ -293,11 +299,16 @@ function listEntry(file) {
     }
     if (!info) return { parsed: false, loadable: false, usedFallback, name: new Uint8Array(0), cueCount: 0, frames: 0 };
 
-    let cueCount = info.cueCount;
+    // Counted the way the loader does it, so tags and duplicates don't show up.
+    const state = { cues: [] };
+    upWavHeader(buf, got, DECK_BODY_BYTES, state);
+    const frames = info.blockAlign ? Math.floor(info.dataSize / info.blockAlign) : 0;
+    const storedFrames = info.blockAlign ? Math.floor((file.length - info.dataOffset) / info.blockAlign) : 0;
+    const loadedFrames = Math.min(frames, storedFrames, DECK_BODY_BYTES / 8);
     const dataEnd = info.dataOffset + info.dataSize + (info.dataSize % 2);
     if (dataEnd < file.length) {
-        const tail = readAt(file, dataEnd, LIST_TAIL_READ);
-        cueCount = Math.max(cueCount, wavCueCount(tail.buf, tail.got));
+        const tail = readFrom(file, dataEnd);
+        upFindCuePoints(tail.buf, loadedFrames, tail.got, state);
     }
     const loadable = info.audioFormat === 3 && info.channels === 2 && info.sampleRate === 48000
         && info.bitsPerSample === 32 && info.blockAlign === 8 && info.dataSize > 0;
@@ -305,8 +316,8 @@ function listEntry(file) {
         parsed: true,
         loadable,
         usedFallback,
-        frames: info.blockAlign ? Math.floor(info.dataSize / info.blockAlign) : 0,
-        cueCount,
+        frames,
+        cueCount: finalizeCuePoints(state.cues, loadedFrames).length,
         name: info.name.slice(0, MAX_NAME_LENGTH),
     };
 }
@@ -647,9 +658,18 @@ report('40 KB LIST before data: no firmware finds data', buildWav({
 {
     const beyondDeck = Math.floor(DECK_BODY_BYTES / 8) + 1000; // past the deck in frames, inside it in bytes
     report('cue before data: release compares against bytes, uploader against frames', buildWav({
-        cues: [1000, beyondDeck], cueBeforeData: true,
-    }), { frames: 48000, cues: { main: 2, uploader: 1 }, cueAfterData: false });
+        cues: [1000, 2000, beyondDeck], cueBeforeData: true,
+    }), { frames: 48000, cues: { main: 3, uploader: 2 }, listCues: 2, cueAfterData: false });
 }
+
+report("a lone cue at 0 (Logic Pro's tempo tag): 1.4.2 has no slices for it", buildWav({ cues: [0] }),
+    { frames: 48000, cues: { main: 1, uploader: 0 }, listCues: 0 });
+
+report('cues 47 frames apart, and 47 from the end or past it: 1.4.2 drops them', buildWav({ cues: [0, 24000, 24047, 47953, 48000, 50000] }),
+    { frames: 48000, cues: { main: 4, uploader: 2 }, listCues: 2 });
+
+report('cues 48 frames apart, and 48 from the end: 1.4.2 keeps them', buildWav({ cues: [0, 24000, 24048, 47952] }),
+    { frames: 48000, cues: 4, listCues: 4 });
 
 // --- Real encoder output ----------------------------------------------------
 
@@ -714,6 +734,27 @@ const { assembleWav, readWavHeaderInfo } = await import('../src/lib/audio/wavHea
     const wav = new Uint8Array(await assembleWav(pcm, encMeta, 48000).arrayBuffer());
     report('assembleWav (ffmpeg export path)', wav,
         { encoder: true, newLayout: true, frames: 48000, cues: 3, listCues: 3, name: 'kick.wav', icmt: ICMT, inam: 'kick.wav' });
+}
+
+// Slot files: the cue count we keep in the card snapshot has to be the one LIST
+// sends back, or the slot looks changed and is written again on every sync.
+const { toSlotFile } = await import('../src/lib/audio/slotFile.ts');
+{
+    const version = new Blob([await encoded(48000, 2, undefined)]);
+    const at = (...frames) => frames.map(f => f / 48000);
+    for (const [title, slicePoints, cues] of [
+        ['no slices', [], 0],
+        ['one marker at 0', at(0), 0],
+        ['one marker at 0.5 s (0 added)', at(24000), 2],
+        ['markers 47 and 48 frames apart', at(0, 12000, 12047, 24000, 24048), 4],
+        ['one marker 47 frames in', at(47), 0],
+        ['markers at the end', at(0, 24000, 47953, 47999), 2],
+    ]) {
+        const slot = await toSlotFile(version, { name: 'kick.wav', slicePoints });
+        const file = new Uint8Array(await slot.blob.arrayBuffer());
+        report(`toSlotFile: ${title}`, file, { frames: 48000, cues, listCues: cues, name: 'kick.wav' });
+        readerCheck(`  its fingerprint has the ${cues} cues LIST sends`, { cues: slot.fingerprint.cues }, { cues: listEntry(file).cueCount });
+    }
 }
 
 // --- WAV Builder's own reader (readWavHeaderInfo) ---------------------------
