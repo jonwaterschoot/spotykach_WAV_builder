@@ -4196,7 +4196,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                             </div>
                         </div>
                     </div>
-                    <div className="shrink-0 flex items-center gap-1">
+                    <div className="shrink-0 flex items-center gap-4 phone:gap-1">
                         {/* A phone: History is a drawer, opened from here. */}
                         <button onClick={() => setIsHistoryExpanded(o => !o)} aria-expanded={isHistoryExpanded}
                             className={`hidden phone:flex items-center gap-1 px-2 py-1.5 rounded-md border text-[10px] font-bold uppercase tracking-widest transition-colors
