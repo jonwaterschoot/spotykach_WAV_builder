@@ -1,15 +1,95 @@
 # Changelog
 
-## [Unreleased]
+## [4.8.0] - 2026-12-21
+
+Undo: Ctrl+Z on the tapes and in the editor, each with a list of the steps. Cue points show
+in every view of the editor, and a slice can be cut out with one click. The
+[news post](public/news/4.8.0-undo.md) has the short version.
 
 ### Added
 
+- **Undo and redo in Studio.** Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y, or the buttons left of
+  Save, step through the changes to the slots and the pool: moves, swaps, assignments,
+  renames, imports, recordings and deleted files. A message names what was undone. One
+  action is one step, also for many files at once, and one visit to the editor is one
+  step. With one tape on screen, Studio shows the tape that changes. Notes and settings
+  are not steps. The steps end when another project opens and after Clean Up Project.
+- **The list of steps.** The arrow next to Undo and Redo opens it. Click a step to go
+  there, back or forward. Undone steps are struck through, and the step that was saved
+  says "saved". It stays open while you work, and the slots show through it.
+- **Undo and redo in the editor,** with the same keys and with buttons above the wave:
+  slice markers, BPM, cuts, volume points and pitch parts. A whole drag is one step. With
+  no unsaved edits left, undo goes back to the version before. Undoing an Apply opens its
+  tool with the edits as they were, to change and apply again. Trim/Fade, EQ, Limiter and
+  Loop settings are not covered: with those unsaved, undo says so and changes nothing.
+- **Editor ▸ History ▸ Actions** lists every marker, cut, volume and pitch edit, with the
+  versions between them. Click one to go there, also back over a version.
+- **Editor ▸ History ▸ Versions ▸ Clean up** keeps the original and the current version,
+  or only the current one, after a confirmation. Its dialog links to Clean Up Project for
+  the whole project.
+- **Cue points in every view of the editor.** The Cues button above the wave shows them as
+  lines, as small marks along the bottom, or not at all. Lines by default, remembered per
+  browser.
+- **Cut slice** in the Slicer takes the selected slice's audio out as a new version, and
+  stays on the next slice.
+- **Pick slices** in the Cutter: click a slice to cut it, click again to keep it. Preview
+  and Apply work as before.
+- **Build & Import: Skip for `config.txt` and for the README,** in Simple and Advanced. The
+  README row says "With this build" as soon as anything goes to the card, because every
+  build writes `README.md` and `SK/project.json`.
 - **Record right away in `config.txt`.** A switch per deck (`rec_nw_a`/`rec_nw_b`) for Reel
   and Drift: off, recording starts when the deck hears the input; on, it starts as soon as
   you press record. Needs firmware 1.4.2; older firmware ignores it.
 
+### Changed
+
+- **The Slicer is called Slicer / Cue.**
+- **`config.txt`: Cue points and One slice at a time are grouped under Slice mode.** One
+  slice at a time was "Slice: one at a time": it works with and without cue points. The
+  text behind ⓘ is larger.
+- **The `config.txt` window resizes.** Drag an edge or the corner, and the size is kept. A
+  narrow window puts the file below the settings. The card and USB buttons take one row
+  each, with Done beside them.
+- **The delete dialog no longer says "permanently":** undo brings the file back.
+- **USB: `spotykach-transfer` 1.3.2 with `usb-transfer` 1.3.0.** On macOS the port is
+  opened again when the first HELLO gets no answer. Help, Settings and the card info point
+  to firmware 1.4.2. USB transfer still works from 1.4.0.
+
 ### Fixed
 
+- **USB sync on firmware 1.4.2: a slot with a lone slice marker at 0, or one less than
+  1 ms from the end, was sent again on every sync.** Slot files now carry only the cue
+  points the device keeps. Such a slot is written once more; the project keeps its
+  markers.
+- **Cutter: the slice markers behind a cut came out 10 ms late,** past the start of the
+  hit, and later with every cut. They stay on their hits now. Cutting exactly one slice no
+  longer leaves two markers in one place.
+- **Editor: Delete in a marker's time field removed a marker.** Delete and Backspace stay
+  in the field in the Slicer, Cutter and Pitch tools, and the fields take typing: clear,
+  type, Enter. Outside a field, Delete removes the marker under the mouse, or the start
+  marker of the selected slice. Before, it removed the last one.
+- **Editor: deleting or adding a version dropped unsaved markers, cuts, volume and pitch
+  edits.** A version without tags showed the markers of the one before it. Discard now
+  also resets the pitch parts and the BPM.
+- **Editor: a double-click on the pitch slider resets the pitch.** It only moved the
+  slider. With Ctrl held, letters no longer play slices.
+- **Messages piled up over the wave in the editor.** They leave after 3 seconds again,
+  also while you work.
+- **Mangler sequencer: a held Ctrl+Z ran through all steps** at the keyboard's repeat
+  rate. One press is one step, here and in the new undo.
+- **Studio: a file deleted right after adding it came back** when the scan for duplicate
+  audio finished. A rename, move or edit in that second was lost the same way.
+- **Save stayed lit after saving an edited file.** Save also goes off when undo or redo
+  comes back to what was saved.
+- **Import SD started with every slot set to go to the card,** kept from Build SD. Each
+  tab now starts on its own first preset.
+- **Taking only `config.txt` from the card did nothing,** while the sync said it was
+  complete.
+- **An import from the card didn't mark the project unsaved,** so closing it gave no
+  warning.
+- **Studio's header: Settings and part of Project fell off the right edge** below about
+  1100 px, and at 820 px with USB on. The app's name makes way under 1180 px, and Notes
+  shows only its icon below 1024 px.
 - **No false settings conflict in the backup sync** when one copy of a project was saved
   before a `config.txt` setting existed. The missing setting counts as its default.
 

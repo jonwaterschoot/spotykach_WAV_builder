@@ -9,6 +9,14 @@
     "pinned": true
   },
   {
+    "id": "undo",
+    "title": "Undo, and cue points in the editor (v4.8.0)",
+    "date": "2026-12-21",
+    "file": "4.8.0-undo.md",
+    "image": "images/undo-cover.png",
+    "category": "Feature"
+  },
+  {
     "id": "recording",
     "title": "Record your own samples (v4.7.0)",
     "date": "2026-12-03",
