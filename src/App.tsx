@@ -3473,17 +3473,16 @@ function App({ onExitToHub }: AppProps) {
     showPresetsPanel, showConfigModal, showCleanupModal, showSettings, showWorkspaceBackup, showExport,
     showExportProgress, showNews, showAboutHelp, isLogModalOpen,
   ].some(Boolean);
-  const stepProject = (back: boolean, held = false) => {
+  const stepProject = (back: boolean) => {
     const step = back ? undoStep : redoStep;
-    // A held key stops after one: a step can be a whole import.
-    if (!step || held || tapesCovered) return;
+    if (!step || tapesCovered) return;
     if (back) undoProject(); else redoProject();
     // With one tape on screen, go to the one that changes.
     const slot = step.slots.find(s => back ? s.before : s.after) ?? step.slots[0];
     if (viewMode === 'single' && slot && !step.slots.some(s => s.color === currentTapeColor)) setCurrentTapeColor(slot.color);
     showToast(`${back ? 'Undone' : 'Redone'}: ${step.label}`, 'info', 'undo');
   };
-  useUndoKeys(held => stepProject(true, held), held => stepProject(false, held), !tapesCovered);
+  useUndoKeys(() => stepProject(true), () => stepProject(false), !tapesCovered);
 
   // Helper for IDs (Safe for non-secure contexts like local network dev)
   const generateId = () => {

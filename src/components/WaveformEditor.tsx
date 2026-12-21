@@ -3747,14 +3747,14 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     const uncoveredTool = (): ToolId => isEqDirty ? 'eq' : isLimiterDirty ? 'limiter'
         : listUnappliedTools().some(({ tool }) => tool === 'loop') ? 'loop' : isTrimDirty ? 'trim' : null;
 
-    const stepHistory = (back: boolean, held = false) => {
+    const stepHistory = (back: boolean) => {
         const inDialog = showUnsavedWarning || pendingTool !== undefined || unappliedPrompt !== null || showDeleteConfirm || showMoveConfirm || showPoolCopyPrompt;
         if (mangleTake || inDialog || isProcessing || !originalBuffer) return;
 
         const hasEdit = back ? edits.canUndo : edits.canRedo;
         const uncovered = uncoveredTool();
         if (uncovered && (uncovered === activeTool || !hasEdit)) {
-            if (!held) showToast(`Undo doesn't cover ${TOOL_LABELS[uncovered]} settings. Use Reset Tool.`, "warning");
+            showToast(`Undo doesn't cover ${TOOL_LABELS[uncovered]} settings. Use Reset Tool.`, "warning");
             return;
         }
 
@@ -3773,8 +3773,6 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             return;
         }
 
-        // A held key stops at the last edit: a version is a step to take on purpose.
-        if (held) return;
         const versionName = (id: string) => versions.find(v => v.id === id)?.description || 'Edited Version';
         if (back && isViewingOther) {
             const active = versions.find(v => v.id === activeVersionId);
@@ -3791,7 +3789,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         if (changed && EDIT_TOOL[changed] !== activeTool) executeToolSwitch(EDIT_TOOL[changed]);
         showToast(back ? `Back to "${versionName(stop.id)}". Redo brings "${versionName(activeVersionId)}" back.` : `Forward to "${versionName(stop.id)}"`, "success");
     };
-    useUndoKeys(held => stepHistory(true, held), held => stepHistory(false, held), !isCovered);
+    useUndoKeys(() => stepHistory(true), () => stepHistory(false), !isCovered);
 
     // Preview Logic
     const togglePreview = (v: AudioVersion, e: React.MouseEvent) => {

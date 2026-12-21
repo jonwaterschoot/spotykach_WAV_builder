@@ -5,9 +5,10 @@ import { isTyping } from './keyboard';
  * Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y (Cmd on a Mac), while `enabled`. A text field that
  * was typed in keeps the browser's own undo until the focus leaves it.
  *
- * `held` is true for the repeats of a key that is held down.
+ * One press is one step: the system repeats a key that is held down (about 30 times a
+ * second on Windows), which would run through all steps at once.
  */
-export function useUndoKeys(undo: (held: boolean) => void, redo: ((held: boolean) => void) | null, enabled = true) {
+export function useUndoKeys(undo: () => void, redo: (() => void) | null, enabled = true) {
     const typedIn = useRef<EventTarget | null>(null);
     useEffect(() => {
         const onInput = (e: Event) => { if (e instanceof InputEvent && isTyping(e.target)) typedIn.current = e.target; };
@@ -31,7 +32,7 @@ export function useUndoKeys(undo: (held: boolean) => void, redo: ((held: boolean
             const step = key === 'z' && !e.shiftKey ? undo : key === 'z' || key === 'y' ? redo : null;
             if (!step) return;
             e.preventDefault();
-            step(e.repeat);
+            if (!e.repeat) step();
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
