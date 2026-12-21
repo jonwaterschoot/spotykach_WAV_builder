@@ -196,53 +196,11 @@ export const ConfigForm: React.FC<ConfigFormProps> = ({
                             ))}
                         </Row>
 
-                        <Row label="Slice: one at a time" info="On disables polyphony in Slice mode, so a new slice cuts the last one off instead of overlapping it." infoKey="slc_mn" openInfo={openInfo} onInfo={toggleInfo}>
-                            {DECKS.map(d => (
-                                <Switch key={d} on={config[`slc_mn_${d}`]} label={`Deck ${d.toUpperCase()} slice one at a time`}
-                                    onToggle={() => onChange({ ...config, [`slc_mn_${d}`]: !config[`slc_mn_${d}`] })} />
-                            ))}
-                        </Row>
-
                         <Row label="Record right away" info="For Reel and Drift. Off, recording starts when the deck hears the input; on, it starts as soon as you press record. Firmware 1.4.2 or later; older firmware ignores it." infoKey="rec_nw" openInfo={openInfo} onInfo={toggleInfo}>
                             {DECKS.map(d => (
                                 <Switch key={d} on={config[`rec_nw_${d}`]} label={`Deck ${d.toUpperCase()} record right away`}
                                     onToggle={() => onChange({ ...config, [`rec_nw_${d}`]: !config[`rec_nw_${d}`] })} />
                             ))}
-                        </Row>
-
-                        <Row
-                            label="Cue points"
-                            info={<>
-                                Read by the firmware since 1.3.0. Off, the lines are left out of config.txt and the
-                                device ignores cue points; on, both lines are written.
-                                <span className="block mt-1">For samples with their own cue points (slice markers); others are not affected.</span>
-                                {CUE_SIZE_MODES.map(m => <span key={m.value} className="block mt-1"><b className="text-gray-300">{m.label}:</b> {m.hint}</span>)}
-                            </>}
-                            infoKey="cue_sm" openInfo={openInfo} onInfo={toggleInfo}
-                            labelExtra={<Switch on={cueOn} label="Write cue point settings to config.txt" onToggle={toggleCue} />}
-                            wide={!cueOn}
-                        >
-                            {!cueOn ? (
-                                <span className="block text-center text-[10px] text-gray-600">Not in config.txt. Switch on to use.</span>
-                            ) : DECKS.map(d => {
-                                const mode = config[`cue_sm_${d}`] ?? 0;
-                                return (
-                                    <div key={d} role="radiogroup" aria-label={`Deck ${d.toUpperCase()} cue points`} className="grid grid-cols-3 gap-0.5 p-0.5 rounded-md bg-black/40 border border-gray-800">
-                                        {CUE_SIZE_MODES.map(m => (
-                                            <button
-                                                key={m.value}
-                                                role="radio"
-                                                aria-checked={mode === m.value}
-                                                title={m.hint}
-                                                onClick={() => onChange({ ...config, [`cue_sm_${d}`]: m.value })}
-                                                className={`py-1 rounded text-[10px] font-bold transition-colors ${mode === m.value ? 'bg-synthux-yellow/20 text-synthux-yellow' : 'text-gray-500 hover:text-white'}`}
-                                            >
-                                                {m.label}
-                                            </button>
-                                        ))}
-                                    </div>
-                                );
-                            })}
                         </Row>
 
                         <Row label="Grit mix at power-on" info="Where the grit mix of each deck starts when the device powers on. Firmware 1.4.0 or later; older firmware ignores it." infoKey="grt_mx" openInfo={openInfo} onInfo={toggleInfo}>
@@ -268,6 +226,49 @@ export const ConfigForm: React.FC<ConfigFormProps> = ({
                                 <Switch on={config.pre_load} label="Pre-loading" onToggle={() => onChange({ ...config, pre_load: !config.pre_load })} />
                                 <span className="text-[10px] text-gray-500">both decks</span>
                             </div>
+                        </Row>
+
+                        <GroupHeading>Slice mode</GroupHeading>
+                        <Row
+                            label="Cue points"
+                            info={<>
+                                Read by the firmware since 1.3.0. Off, the lines are left out of config.txt and the
+                                device ignores cue points; on, both lines are written.
+                                <span className="block mt-1">For samples with their own cue points (slice markers); others are not affected.</span>
+                                {CUE_SIZE_MODES.map(m => <span key={m.value} className="block mt-1"><b className="text-white">{m.label}:</b> {m.hint}</span>)}
+                            </>}
+                            infoKey="cue_sm" openInfo={openInfo} onInfo={toggleInfo}
+                            labelExtra={<Switch on={cueOn} label="Write cue point settings to config.txt" onToggle={toggleCue} />}
+                            wide={!cueOn}
+                        >
+                            {!cueOn ? (
+                                <span className="block text-center text-[11px] text-gray-500">Not in config.txt. Switch on to use.</span>
+                            ) : DECKS.map(d => {
+                                const mode = config[`cue_sm_${d}`] ?? 0;
+                                return (
+                                    <div key={d} role="radiogroup" aria-label={`Deck ${d.toUpperCase()} cue points`} className="grid grid-cols-3 gap-0.5 p-0.5 rounded-md bg-black/40 border border-gray-800">
+                                        {CUE_SIZE_MODES.map(m => (
+                                            <button
+                                                key={m.value}
+                                                role="radio"
+                                                aria-checked={mode === m.value}
+                                                title={m.hint}
+                                                onClick={() => onChange({ ...config, [`cue_sm_${d}`]: m.value })}
+                                                className={`py-1 rounded text-[10px] font-bold transition-colors ${mode === m.value ? 'bg-synthux-yellow/20 text-synthux-yellow' : 'text-gray-500 hover:text-white'}`}
+                                            >
+                                                {m.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                );
+                            })}
+                        </Row>
+
+                        <Row label="One slice at a time" info="On, a new slice cuts the last one off. Off, they overlap (polyphony). Works with and without cue points." infoKey="slc_mn" openInfo={openInfo} onInfo={toggleInfo}>
+                            {DECKS.map(d => (
+                                <Switch key={d} on={config[`slc_mn_${d}`]} label={`Deck ${d.toUpperCase()} slice one at a time`}
+                                    onToggle={() => onChange({ ...config, [`slc_mn_${d}`]: !config[`slc_mn_${d}`] })} />
+                            ))}
                         </Row>
                     </div>
                 </div>
@@ -435,11 +436,16 @@ const Row: React.FC<{
             {wide ? <div className="col-span-2">{children}</div> : children}
         </div>
         {info && openInfo === infoKey && (
-            <div className="mt-2 p-2 rounded-md bg-black/40 border border-gray-800 text-[10px] text-gray-400 leading-relaxed animate-in fade-in slide-in-from-top-1">
+            <div className="mt-2 p-2 rounded-md bg-black/40 border border-gray-800 text-[13px] text-gray-300 leading-relaxed animate-in fade-in slide-in-from-top-1">
                 {info}
             </div>
         )}
     </div>
+);
+
+/** Between rows: what the settings below it have in common. */
+const GroupHeading: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+    <h4 className="px-3 pt-3 pb-1.5 bg-white/[0.02] text-[10px] font-bold text-gray-500 uppercase tracking-widest">{children}</h4>
 );
 
 const Switch: React.FC<{ on: boolean; label: string; onToggle: () => void }> = ({ on, label, onToggle }) => (
