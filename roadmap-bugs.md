@@ -28,6 +28,10 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
   - [ ] Import SD ▸ Import to pool: both are on Skip. Import, and the card's `README.md` and `config.txt` are still the other project's.
   - [ ] Click → on `config.txt`: the README row says "With this build", and the count at the bottom goes up by two. Skip undoes both.
   - [ ] Build SD: Skip on `config.txt` leaves the card's settings. The README is written with every build, as before.
+- [ ] Build & Import, fixed on the same branch, not click-tested:
+  - [ ] Open Import / Build and switch to Import SD: Import to pool is selected and nothing goes to the card. Back on Build SD, the standard build is selected again. A choice made by hand stays when switching.
+  - [ ] Take only `config.txt` into the project, no slots: the project has the card's settings, and the log says so.
+  - [ ] After any import from the card, Save shows unsaved changes. Before, closing or switching projects gave no warning.
 - [x] `config.txt`: Record right away (`rec_nw_a`/`rec_nw_b`) tested on a device, passed (Dec 15).
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
@@ -36,8 +40,7 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 ## Bugs
 
 - **Auto-save's recovery copy never comes back with a project folder connected.** Returning to Studio or restoring a session reloads the project from the folder over it, so the setting's promise ("a closed tab or a crash doesn't lose the open project") doesn't hold. Decide: offer to recover when the browser copy is newer than the folder.
-- **Taking only `config.txt` from the card does nothing.** In Build & Import, "into project" on `config.txt` is applied only when at least one slot is imported too. Without one, the sync says it is complete and the project keeps its settings (`App.tsx`, "Apply config import if requested").
-- **Switching from Build SD to Import SD keeps the build's choices.** The tab changes, the slots stay set to go to the card, and the preset shows as Custom. Decide: start on Import to pool when nothing was changed by hand (`handleModeToggle` in `ExportPreviewModal.tsx`).
+- **Import to pool can't be confirmed in Simple view when a slot differs.** It asks to resolve the conflicts in Advanced, though the card's file goes to the pool and nothing is overwritten (`handleConfirm` in `ExportPreviewModal.tsx`).
 - **Never tested:** browsers without `showDirectoryPicker`, `move()` on an SD card, the backup's rollback when the disk fills, and the Project Manager with a card that already has projects. Full list in the archive.
 
 ## Code health
