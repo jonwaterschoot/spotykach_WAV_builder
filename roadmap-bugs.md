@@ -24,6 +24,10 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 - [ ] The damaged SD card from the device tests: not reproduced. → [device-test-plan.md](docs/usbuploader/device-test-plan.md)
 
 **Other**
+- [ ] Build & Import: a Skip button for `config.txt` and for `README.md` with `SK/project.json`, in Simple and Advanced. Done on `fix/import-skip-card-files`, not click-tested.
+  - [ ] Import SD ▸ Import to pool: both are on Skip. Import, and the card's `README.md` and `config.txt` are still the other project's.
+  - [ ] Click → on `config.txt`: the README row says "With this build", and the count at the bottom goes up by two. Skip undoes both.
+  - [ ] Build SD: Skip on `config.txt` leaves the card's settings. The README is written with every build, as before.
 - [x] `config.txt`: Record right away (`rec_nw_a`/`rec_nw_b`) tested on a device, passed (Dec 15).
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
@@ -32,6 +36,8 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 ## Bugs
 
 - **Auto-save's recovery copy never comes back with a project folder connected.** Returning to Studio or restoring a session reloads the project from the folder over it, so the setting's promise ("a closed tab or a crash doesn't lose the open project") doesn't hold. Decide: offer to recover when the browser copy is newer than the folder.
+- **Taking only `config.txt` from the card does nothing.** In Build & Import, "into project" on `config.txt` is applied only when at least one slot is imported too. Without one, the sync says it is complete and the project keeps its settings (`App.tsx`, "Apply config import if requested").
+- **Switching from Build SD to Import SD keeps the build's choices.** The tab changes, the slots stay set to go to the card, and the preset shows as Custom. Decide: start on Import to pool when nothing was changed by hand (`handleModeToggle` in `ExportPreviewModal.tsx`).
 - **Never tested:** browsers without `showDirectoryPicker`, `move()` on an SD card, the backup's rollback when the disk fills, and the Project Manager with a card that already has projects. Full list in the archive.
 
 ## Code health
