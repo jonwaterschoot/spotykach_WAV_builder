@@ -49,6 +49,17 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
   - [ ] Change the EQ and press Ctrl+Z: a message says undo doesn't cover it. Same for Trim/Fade, Limiter and Loop.
   - [ ] Edit a slice from the Mangler's sequencer: Ctrl+Z works in the editor only. After closing it, in the sequencer again.
   - [ ] On a phone: Undo and Redo are at the end of the zoom row.
+- [ ] Studio: undo and redo on the tapes and in the pool. Done on `feat/tape-undo`, not click-tested.
+  - [ ] Move a slot, swap two, remove one, then Ctrl+Z three times: each press takes back one change, and a message names it. Ctrl+Shift+Z, Ctrl+Y and the buttons left of Save do the same.
+  - [ ] Delete a file that is in a slot, save the project, then Ctrl+Z: it is back in its slot and in its place in the pool, and it plays. Save and open the project again: still there.
+  - [ ] Select several slots or pool files and move or delete them: one Ctrl+Z takes back all of them.
+  - [ ] Edit a file, save the edit and close the editor, then Ctrl+Z: the file is on the version from before you opened it. The edits stay in History.
+  - [ ] Import from the card into slots, close the transfer window, then Ctrl+Z: the slots, the files and the `config.txt` settings are as before. The card is not touched.
+  - [ ] With one tape on screen, undo a change on another tape: Studio shows that tape.
+  - [ ] Type in the notes or a file name: Ctrl+Z there only changes the text.
+  - [ ] Record two or more parts into slots with one click: one Ctrl+Z takes them out again.
+  - [ ] After Clean Up Project, or after opening another project, Undo and Redo are off.
+  - [ ] Fixed on the same branch: a file deleted within a second of adding it to a slot stays deleted. On a window under 1180 px wide, the header's last buttons are on screen: the app's name makes way.
 - [x] `config.txt`: Record right away (`rec_nw_a`/`rec_nw_b`) tested on a device, passed (Dec 15).
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
@@ -58,6 +69,7 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 
 - **Auto-save's recovery copy never comes back with a project folder connected.** Returning to Studio or restoring a session reloads the project from the folder over it, so the setting's promise ("a closed tab or a crash doesn't lose the open project") doesn't hold. Decide: offer to recover when the browser copy is newer than the folder.
 - **Import to pool can't be confirmed in Simple view when a slot differs.** It asks to resolve the conflicts in Advanced, though the card's file goes to the pool and nothing is overwritten (`handleConfirm` in `ExportPreviewModal.tsx`).
+- **Renaming the open project breaks the link to its audio.** The rename copies the folder and deletes the old one, and the open project still reads from the old one: nothing plays, and Save reports missing files until the project is opened again. Seen in a browser test of `renameProject`, not on a real disk. Fix: read the audio from the new folder after the rename (`handleRenameProject` in `App.tsx`).
 - **Never tested:** browsers without `showDirectoryPicker`, `move()` on an SD card, the backup's rollback when the disk fills, and the Project Manager with a card that already has projects. Full list in the archive.
 
 ## Code health
@@ -81,7 +93,7 @@ Details and line references: [docs/optimization-plan.md](docs/optimization-plan.
 - **Backup and projects:** a restore path, a backup reminder, cleanup as presets, remove the library → SD sync button, rename the old mirror states, recent projects and a File menu.
 - **Library:** an intro on the Upload tab.
 - **Onboarding:** a welcome screen before the wizard, and a walkthrough of Studio based on [ManglerTour.tsx](src/mangler/ui/ManglerTour.tsx).
-- **Maybe:** `presets[]` from `generate-manifest.mjs`, project images, trash and undo, non-destructive editing (a different data model), right-click menus on cards, offline sample packs.
+- **Maybe:** `presets[]` from `generate-manifest.mjs`, project images, a trash that outlives the open project, non-destructive editing (a different data model), right-click menus on cards, offline sample packs.
 - **Long term:** desktop app, cloud sync, Studio on phones.
 
 ## Settled, don't reopen
