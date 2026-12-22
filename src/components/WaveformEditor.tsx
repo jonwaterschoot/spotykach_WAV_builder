@@ -5124,7 +5124,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                     <button
                                                         onClick={() => setEqNormalize(!eqNormalize)}
                                                         className={`flex flex-col items-center gap-0.5 group px-2 border-l border-gray-800 ml-1 ${eqNormalize ? 'text-synthux-green' : 'text-gray-500'}`}
-                                                        onMouseEnter={() => setHelpText("Normalize before EQ")}
+                                                        onMouseEnter={() => setHelpText("Normalize after the EQ")}
                                                         onMouseLeave={() => setHelpText("")}
                                                     >
                                                         <div className="text-[8px] uppercase font-bold group-hover:text-synthux-green transition-colors">Norm</div>
