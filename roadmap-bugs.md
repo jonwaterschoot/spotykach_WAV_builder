@@ -61,6 +61,8 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
     - [ ] Normalize: Preview and Hear original. A new level: Preview plays it, from the same place.
     - [ ] Normalize with a part: Preview, and only the part is louder.
     - [ ] A Limiter preview at its defaults, then Denoise: Denoise's Hear original is off.
+  - [ ] Click-test step 6, Hear original in Automation, on `feat/hear-original-automation`:
+    - [ ] Automation with a point moved: Preview, then Hear original on and off. No gap, and the envelope comes and goes.
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
 - [ ] Code health: one item per session, from the list below.
