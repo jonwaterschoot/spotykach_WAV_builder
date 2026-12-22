@@ -1134,6 +1134,21 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         setDenoiseThreshold(base.thresholdDb);
         change('noiseRegions', base.noise);
     };
+    /** The version Denoise's Apply made: it keeps the noise parts. Every other version loads without them. */
+    const noiseVersionRef = useRef<string | null>(null);
+    /** Set by Denoise's Apply until its version loads: the version it was made from. */
+    const denoiseSavingFromRef = useRef<string | null>(null);
+    /**
+     * A version loaded with these noise parts. They count as applied, so Denoise isn't dirty for
+     * them: none after another tool's version, or the ones undo and redo bring back.
+     */
+    const settleNoise = (parts: CutRegion[]) => {
+        const base = denoiseAppliedRef.current;
+        if (!base || base.noise === parts || (!base.noise.length && !parts.length)) return;
+        const next = { ...base, noise: parts };
+        denoiseAppliedRef.current = next;
+        setDenoiseApplied(next);
+    };
 
     // Cutter State
     /** Cutter: a click on a slice cuts it, instead of drawing cuts by hand. */
@@ -1726,10 +1741,19 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
 
         setInitialSlicePoints(metaSlices);
         setInitialTempo(metaTempo);
+        // This runs for the old version too, before the new one is loaded: the parts wait for it.
+        const savingFrom = denoiseSavingFromRef.current;
+        if (savingFrom !== null && loadedVersionId !== savingFrom) {
+            noiseVersionRef.current = loadedVersionId;
+            denoiseSavingFromRef.current = null;
+        }
+        const keepNoise = denoiseSavingFromRef.current !== null || noiseVersionRef.current === loadedVersionId;
         if (trail.restore?.id === loadedVersionId) {
             edits.restore(trail.restore.history);
+            settleNoise(trail.restore.history.present.noiseRegions);
         } else {
-            edits.reset(e => editsInFile(e, metaSlices, metaTempo));
+            edits.reset(e => editsInFile(e, metaSlices, metaTempo, keepNoise));
+            if (!keepNoise) settleNoise(NONE);
         }
     }, [activeVersionId, loadedVersionId, currentBlob, internalMetadata, metadata?.slicePoints, metadata?.tempo]);
 
@@ -2912,6 +2936,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             const processing: ['denoised'] = ['denoised'];
             const meta = { ...(metadata || {}), slicePoints, tempo: tempo || undefined, id: metadata?.id || slot.fileId || uuidv4(), processing };
             const buffer = bufferOf(kept, source.sampleRate);
+            denoiseSavingFromRef.current = loadedVersionId;
             onSave(encodeWAV(buffer, meta), buffer.duration, `Denoised (${denoiseSummary(settings, source.duration)})`, true, processing);
             denoiseAppliedRef.current = settings;
             setDenoiseApplied(settings);
@@ -2919,6 +2944,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             showToast(`Denoised (${denoiseSummary(settings, source.duration)})`, "success");
         } catch (e) {
             console.error(e);
+            denoiseSavingFromRef.current = null;
             showToast("Denoise couldn't save the version. Try again.", "error");
         }
     };
@@ -3975,7 +4001,9 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         let changed: ToolEditKey | undefined;
         if (id === trail.now.id) {
             // Without a history: as the file holds them.
-            const next = history ?? newHistory(editsInFile(edits.value, initialSlicePoints, initialTempo));
+            const keepNoise = !history && noiseVersionRef.current === id;
+            const next = history ?? newHistory(editsInFile(edits.value, initialSlicePoints, initialTempo, keepNoise));
+            if (!keepNoise) settleNoise(next.present.noiseRegions);
             changed = changedEdit(edits.value, next.present);
             // The region's bounds jump: not a reason to clear the note that belongs to it.
             prevPitchRegionsRef.current = next.present.pitchRegions;

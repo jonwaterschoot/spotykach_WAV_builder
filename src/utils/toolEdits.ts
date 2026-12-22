@@ -47,11 +47,12 @@ export const changedEdit = (a: ToolEdits, b: ToolEdits) =>
 export const isEditStep = (a: ToolEdits, b: ToolEdits) => changedEdit(a, b) !== undefined;
 
 /**
- * No unsaved work: the markers and tempo as the file holds them. The noise parts stay:
- * Denoise keeps them after an Apply, for a second pass, and the time they mark doesn't move.
+ * No unsaved work: the markers and tempo as the file holds them. `keepNoise` for the version
+ * Denoise's Apply made: its noise parts stay, for a second pass. Any other tool's version can
+ * move the audio in time, so the parts would mark other audio.
  */
-export const editsInFile = (e: ToolEdits, slicePoints: number[], tempo: number | null): ToolEdits =>
-    ({ ...e, slicePoints, tempo, cutRegions: NONE, automationPoints: NONE, pitchRegions: NONE, normalizeRegions: NONE });
+export const editsInFile = (e: ToolEdits, slicePoints: number[], tempo: number | null, keepNoise = false): ToolEdits =>
+    ({ ...e, slicePoints, tempo, cutRegions: NONE, automationPoints: NONE, pitchRegions: NONE, normalizeRegions: NONE, noiseRegions: keepNoise ? e.noiseRegions : NONE });
 
 const at = (seconds: number) => `at ${seconds.toFixed(2)} s`;
 
