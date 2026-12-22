@@ -63,6 +63,7 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
     - [ ] A Limiter preview at its defaults, then Denoise: Denoise's Hear original is off.
   - [ ] Click-test step 6, Hear original in Automation, on `feat/hear-original-automation`:
     - [ ] Automation with a point moved: Preview, then Hear original on and off. No gap, and the envelope comes and goes.
+- [ ] EQ on parts, and Loop over the parts: a plan with four open questions. → [eq-parts-plan.md](docs/eq-parts-plan.md)
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
 - [ ] Code health: one item per session, from the list below.
