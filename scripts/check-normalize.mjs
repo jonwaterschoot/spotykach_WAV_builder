@@ -7,7 +7,7 @@
  * Needs Node 22.18+ / 23.6+ (type stripping). Exits 1 on any failure.
  */
 
-import { normalizeLayout, normalizeParts } from '../src/lib/audio/normalizeParts.ts';
+import { normalizeLayout, normalizeParts, partWeights } from '../src/lib/audio/normalizeParts.ts';
 
 let failures = 0;
 const check = (ok, label, detail = '') => {
@@ -103,6 +103,62 @@ section('Overlapping, touching and silent parts');
     const gains = normalizeParts([data], [{ start: 0, end: 1 }], SR, -1, 0.01);
     check(gains[0] === 1 && data.every(v => v === 0), 'silent: gain 1, left as it was');
     check(normalizeParts([], [{ start: 0, end: 1 }], SR, -1, 0).length === 0, 'no channels: nothing');
+}
+
+section('Normalize after the move to partWeights: the same, sample for sample');
+{
+    // normalizeParts as it was before partWeights, frozen here.
+    const before = (channels, spans, sampleRate, targetDb, fade) => {
+        const target = 10 ** (targetDb / 20);
+        return normalizeLayout(spans, channels[0]?.length ?? 0, sampleRate).map(({ start, end }) => {
+            let peak = 0;
+            for (const data of channels) for (let i = start; i < end; i++) peak = Math.max(peak, Math.abs(data[i]));
+            if (peak === 0) return 1;
+            const gain = target / peak;
+            const ramp = Math.min(Math.round(fade * sampleRate), Math.floor((end - start) / 2));
+            for (let i = start; i < end; i++) {
+                const edge = Math.min(i - start, end - 1 - i);
+                const weight = edge < ramp ? 0.5 - 0.5 * Math.cos(Math.PI * (edge + 0.5) / ramp) : 1;
+                const g = 1 + (gain - 1) * weight;
+                for (const data of channels) data[i] *= g;
+            }
+            return gain;
+        });
+    };
+    let seed = 3;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) >>> 0; return seed / 2 ** 32 * 2 - 1; };
+    const spans = [{ start: 0.2, end: 0.9 }, { start: 0.8, end: 1.5 }, { start: 2, end: 2.95 }, { start: 2.97, end: 2.99 }];
+    let same = true, gainsSame = true;
+    for (const fade of [0, 0.05, 1]) {
+        const a = [0, 1].map(() => Float32Array.from({ length: 3 * SR }, () => 0.3 * rnd()));
+        const b = a.map(d => d.slice());
+        const ga = before(a, spans, SR, -3, fade), gb = normalizeParts(b, spans, SR, -3, fade);
+        if (ga.some((g, i) => g !== gb[i])) gainsSame = false;
+        for (let c = 0; c < 2; c++) for (let i = 0; i < a[c].length; i++) if (a[c][i] !== b[c][i]) same = false;
+    }
+    check(same && gainsSame, 'stereo noise, four parts, fades of 0, 50 ms and 1 s: every sample and gain as before');
+}
+
+section('partWeights');
+{
+    const [part] = partWeights([{ start: 1, end: 3 }], 4 * SR, SR, 0.2);
+    const ramp = 0.2 * SR;
+    check(part.start === SR && part.end === 3 * SR, 'the part in frames', `${part.start}-${part.end}`);
+    check(part.weight(part.start) < 1e-4 && part.weight(part.end - 1) < 1e-4, 'its first and last frames: next to nothing',
+        `${part.weight(part.start)}, ${part.weight(part.end - 1)}`);
+    check(part.weight(2 * SR) === 1, 'the middle: the full weight');
+    let rising = true, symmetric = true, step = 0;
+    for (let i = part.start + 1; i < part.start + ramp; i++) {
+        if (part.weight(i) < part.weight(i - 1)) rising = false;
+        step = Math.max(step, part.weight(i) - part.weight(i - 1));
+    }
+    for (let k = 0; k < ramp; k++) if (part.weight(part.start + k) !== part.weight(part.end - 1 - k)) symmetric = false;
+    check(rising && symmetric, 'it only rises over the fade in, and the fade out mirrors it');
+    check(step <= Math.PI / (2 * ramp) + 1e-12, 'no step: at most a raised cosine\'s steepest', `${step.toExponential(3)} per frame`);
+    const [short] = partWeights([{ start: 0.5, end: 0.51 }], SR, SR, 1);
+    check(short.weight(short.start + 5) < 1 && short.weight(short.start + 5) > 0.97, 'a fade longer than half the part: cut to half',
+        String(short.weight(short.start + 5)));
+    check(partWeights([], SR, SR, 0.1).length === 0, 'no parts: none');
 }
 
 console.log(failures ? `\n${failures} failed` : '\nAll passed');
