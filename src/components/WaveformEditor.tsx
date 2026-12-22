@@ -2789,8 +2789,9 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
 
     /**
      * The parts drawn on the wave, each to `level`; without parts, the whole file.
-     * Returns when the version is saved: "Apply & Switch" opens the next tool after it,
-     * and this closes the tool. The transport must be stopped first.
+     * The tool stays open for the next parts or level. Returns when the version is
+     * saved, so "Apply & Switch" opens the next tool after it. The transport must be
+     * stopped first.
      */
     const handleApplyNormalization = async (level: number = -1) => {
         if (!originalBuffer) return;
@@ -2807,7 +2808,6 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             onSave(newBlob, normalized.duration, `Normalized ${what}(${detail})`, true, ['normalized']);
             if (parts.length) setTool('normalizeRegions', NONE);
             setHasNormalized(true);
-            setActiveTool(null);
             showToast(`Normalized ${what}to ${level}dB!`, "success");
         } catch (e) {
             console.error(e);
