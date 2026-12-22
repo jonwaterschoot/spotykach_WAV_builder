@@ -3677,6 +3677,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             const newBlob = await audioProcessor.toWav(processed, meta);
 
             await loadPreviewBlob(newBlob);
+            armAB(processed, 'automation');
             wavesurfer.current.play();
             setIsPreviewing(true);
             showToast("Previewing changes... (Click again to stop)", "success");
@@ -5249,6 +5250,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                     {isPreviewing ? <RefreshCw size={12} /> : <Play size={12} />}
                                                     {isPreviewing ? "Refresh" : "Preview"}
                                                 </button>
+                                                {hearOriginalButton('automation', 'bg-synthux-blue text-white', 'text-synthux-blue')}
                                                 <button onClick={handleApplyAutomation}
                                                     className="flex items-center gap-2 px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wider bg-gray-800 hover:bg-green-600 text-green-400 hover:text-white border border-green-900/50 transition-colors"
                                                     onMouseEnter={() => setHelpText("Apply Changes & Bake Audio")}
