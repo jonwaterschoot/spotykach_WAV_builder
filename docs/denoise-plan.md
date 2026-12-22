@@ -185,7 +185,23 @@ One branch each, stacked on the one before. Step 1 starts from the top of the cu
      - Stop: Hear original is off, and Play plays the file as before.
 
    **Done on `feat/denoise-ab`** (`d63b8f5`, `f13bdbe`, `c0a1196`), stacked on step 3's branch. Not click-tested. Checked in headless Chrome, with a tap on the page's Web Audio output, on 8 s of steady noise at −30 dBFS with Auto at the defaults. Denoise played at −41.9 dBFS, and the file at −30.0. Six switches half a second apart went the right way each time. The quietest 2.7 ms around them was −42.9 dBFS, the level of Denoise itself, so there was no gap. Also checked: the wave muted during the preview and unmuted after Stop, a click on the wave, Pause and Play, Hear removed, and Play after Stop. Step 2's and step 3's browser checks pass again.
-   - Other tools could use the same player where the length doesn't change: EQ, the Limiter and Normalize. The Cutter and the Loop change the length, so A/B there would not line up.
+   - Step 5 adds it to EQ, the Limiter and Normalize, whose previews keep the length. The Cutter and the Loop change the length, so A/B there would not line up.
+
+5. **Hear original in EQ, the Limiter and Normalize** (`feat/hear-original-tools`), asked for after step 4.
+   - [x] One Hear original for all of them, next to Preview in each and in the Advanced EQ window. It works for the tool whose preview is on the wave, and is off in the others.
+   - [x] A preview of another length than the file can't line up with it, so it gets no A/B.
+   - [x] Normalize had no Preview. It has one now, made by the same function as Apply. It reads Stop while it matches the level and parts on screen, and Preview again after a change, which plays on from the same place.
+   - [x] The README: Hear original has its own line, and Normalize's mentions Preview.
+   - Click-test:
+     - EQ with a band moved: Preview, then Hear original on and off. No gap, and the EQ comes and goes.
+     - The Advanced EQ window: its Hear original does the same.
+     - Limiter: Preview, Hear original, then Stop. The preview stops, and Play plays the file.
+     - Normalize: Preview and Hear original. A new level: Preview plays it, from the same place.
+     - Normalize with a part: Preview, and only the part is louder.
+     - A Limiter preview at its defaults, then Denoise: Denoise's Hear original is off.
+
+   **Done on `feat/hear-original-tools`** (`5e8b529`, `6319e65`, `a2e74eb`, `9aabefd`), stacked on step 4's branch. Not click-tested. Checked in headless Chrome with the tap, on 8 s of steady noise at −30 dBFS. EQ with its three bands at −12 dB played at −40.0 dBFS, the Limiter at its defaults at −14.6, and Normalize at −13.6 for 0 dB and −14.6 for −1 dB. In each, four switches went the right way, and the quietest 2.7 ms around them stayed within 1.5 dB of the quieter take, so there was no gap. Normalize with one part near 4 s: −30.0 dBFS before it, −13.7 in it. The Limiter's and Normalize's Stop, EQ's Reset Tool and Normalize's Apply during a preview each end A/B, and Play after them plays unmuted. Step 4's A/B checks, step 2's and step 3's browser checks, the noise parts checks and `check:normalize` pass again. Where it went past the step:
+   - A fix that came up on the way (`6319e65`): the Limiter's button read Stop during a preview, but it rendered the preview again and played it from the start.
 
 ## Later
 
