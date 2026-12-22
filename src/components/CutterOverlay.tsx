@@ -22,9 +22,9 @@ interface CutterOverlayProps {
     snapToSlices?: boolean;
     /** A click cuts the slice between two `snapPoints`, or keeps it again. Cuts can't be drawn or dragged meanwhile. */
     pickSlices?: boolean;
-    /** The Cutter's red stripes, Normalize's parts in yellow, or Denoise's noise parts in cyan. */
-    look?: 'cut' | 'normalize' | 'noise';
-    /** Normalize: seconds the gain fades over, inside each end of a part. */
+    /** The Cutter's red stripes, Normalize's parts in yellow, EQ's in purple, or Denoise's noise parts in cyan. */
+    look?: 'cut' | 'normalize' | 'eq' | 'noise';
+    /** Normalize and EQ: seconds the effect fades in and out over, inside each end of a part. */
     fade?: number;
     /** Over each part. Default: the look's own. */
     label?: string;
@@ -33,6 +33,7 @@ interface CutterOverlayProps {
 const LOOKS = {
     cut: { edge: '#dc2626', selectedEdge: '#ef4444', body: 'url(#cutStripes)', tint: 'rgba(239,68,68,0.15)', text: '#ef4444', dim: 'rgba(239,68,68,0.7)', label: '✂ CUT' },
     normalize: { edge: '#ca8a04', selectedEdge: '#eab308', body: 'rgba(234,179,8,0.06)', tint: 'rgba(234,179,8,0.18)', text: '#eab308', dim: 'rgba(234,179,8,0.7)', label: 'NORMALIZE' },
+    eq: { edge: '#9333ea', selectedEdge: '#a855f7', body: 'rgba(168,85,247,0.06)', tint: 'rgba(168,85,247,0.18)', text: '#c084fc', dim: 'rgba(192,132,252,0.7)', label: 'EQ' },
     noise: { edge: '#0891b2', selectedEdge: '#06b6d4', body: 'rgba(6,182,212,0.06)', tint: 'rgba(6,182,212,0.18)', text: '#22d3ee', dim: 'rgba(34,211,238,0.7)', label: 'NOISE' },
 } as const;
 
@@ -294,7 +295,7 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
                     <line x1="0" y1="0" x2="0" y2="8" stroke="rgba(239,68,68,0.3)" strokeWidth="4" />
                 </pattern>
                 {(['in', 'out'] as const).map(way => (
-                    <linearGradient key={way} id={`normalizeFade-${way}`} x1={way === 'in' ? '0%' : '100%'} x2={way === 'in' ? '100%' : '0%'} y1="0%" y2="0%">
+                    <linearGradient key={way} id={`${look}Fade-${way}`} x1={way === 'in' ? '0%' : '100%'} x2={way === 'in' ? '100%' : '0%'} y1="0%" y2="0%">
                         <stop offset="0%" stopColor={tone.tint} stopOpacity="0" />
                         <stop offset="100%" stopColor={tone.tint} />
                     </linearGradient>
@@ -336,8 +337,8 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
                 const w = timeToX(region.end) - x;
                 const isSelected = region.selected;
                 const edgeColor = isSelected ? tone.selectedEdge : tone.edge;
-                // The tint follows the gain: it rises over the fade in and drops over the fade out.
-                const fadePx = look === 'normalize' ? Math.min(timeToX(fade), w / 2) : 0;
+                // The tint follows the effect: it rises over the fade in and drops over the fade out.
+                const fadePx = Math.min(timeToX(fade), w / 2);
 
                 return (
                     <g key={region.id} style={pickSlices ? { pointerEvents: 'none' } : undefined}>
@@ -371,7 +372,7 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
                                 y={0}
                                 width={fadePx}
                                 height={height}
-                                fill={`url(#normalizeFade-${way})`}
+                                fill={`url(#${look}Fade-${way})`}
                                 pointerEvents="none"
                             />
                         ))}

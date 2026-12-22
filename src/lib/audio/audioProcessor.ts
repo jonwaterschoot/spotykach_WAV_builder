@@ -1,5 +1,5 @@
 import { cutLayout, type Span } from './cuts';
-import { normalizeParts } from './normalizeParts';
+import { mixParts, normalizeParts } from './normalizeParts';
 import { encodeWAV } from './wavEncoder';
 
 export class Processor {
@@ -151,6 +151,21 @@ export class Processor {
             return copy.getChannelData(c);
         });
         normalizeParts(channels, parts, buffer.sampleRate, targetDb, fade);
+        return copy;
+    }
+
+    /**
+     * `file` with `processed`, a processed copy of the whole of it, inside its parts, fading in
+     * and out over `fade` seconds inside each end. A new buffer: neither input changes. See `mixParts`.
+     */
+    mixParts(file: AudioBuffer, processed: AudioBuffer, parts: readonly Span[], fade: number): AudioBuffer {
+        const copy = new AudioBuffer({ length: file.length, numberOfChannels: file.numberOfChannels, sampleRate: file.sampleRate });
+        const channels = Array.from({ length: file.numberOfChannels }, (_, c) => {
+            copy.copyToChannel(file.getChannelData(c), c);
+            return copy.getChannelData(c);
+        });
+        const wet = Array.from({ length: processed.numberOfChannels }, (_, c) => processed.getChannelData(c));
+        mixParts(channels, wet, parts, file.sampleRate, fade);
         return copy;
     }
 

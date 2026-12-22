@@ -2,7 +2,7 @@ import type { AutomationPoint } from '../components/AutomationOverlay';
 import type { CutRegion } from '../components/CutterOverlay';
 import type { PitchRegion } from '../components/PitchOverlay';
 
-/** The unsaved work the editor's undo covers. The other tools' settings (Trim/Fade, EQ, Limiter, Loop, Normalize's level, Denoise's mode and sliders) are not in here yet. */
+/** The unsaved work the editor's undo covers. The other tools' settings (Trim/Fade, EQ's bands, Limiter, Loop, Normalize's level, Denoise's mode and sliders) are not in here yet. */
 export interface ToolEdits {
     slicePoints: number[];
     tempo: number | null;
@@ -16,6 +16,10 @@ export interface ToolEdits {
     normalizeRegions: CutRegion[];
     /** Seconds. */
     normalizeFade: number;
+    /** EQ: the parts it changes. None: the whole file. */
+    eqRegions: CutRegion[];
+    /** Seconds. */
+    eqFade: number;
     /** Denoise's From noise: the parts where only the noise plays. */
     noiseRegions: CutRegion[];
 }
@@ -32,6 +36,8 @@ export const EDIT_TOOL = {
     pitchRegions: 'pitch',
     normalizeRegions: 'normalize',
     normalizeFade: 'normalize',
+    eqRegions: 'eq',
+    eqFade: 'eq',
     noiseRegions: 'denoise',
 } as const satisfies Record<ToolEditKey, string>;
 
@@ -52,7 +58,7 @@ export const isEditStep = (a: ToolEdits, b: ToolEdits) => changedEdit(a, b) !== 
  * move the audio in time, so the parts would mark other audio.
  */
 export const editsInFile = (e: ToolEdits, slicePoints: number[], tempo: number | null, keepNoise = false): ToolEdits =>
-    ({ ...e, slicePoints, tempo, cutRegions: NONE, automationPoints: NONE, pitchRegions: NONE, normalizeRegions: NONE, noiseRegions: keepNoise ? e.noiseRegions : NONE });
+    ({ ...e, slicePoints, tempo, cutRegions: NONE, automationPoints: NONE, pitchRegions: NONE, normalizeRegions: NONE, eqRegions: NONE, noiseRegions: keepNoise ? e.noiseRegions : NONE });
 
 const at = (seconds: number) => `at ${seconds.toFixed(2)} s`;
 
@@ -89,6 +95,8 @@ export function describeEdit(a: ToolEdits, b: ToolEdits): string {
             r => `${r.semitones > 0 ? '+' : ''}${+r.semitones.toFixed(2)} ${at(r.start)}`);
         case 'normalizeRegions': return describeList(a.normalizeRegions, b.normalizeRegions, 'normalize part', 'normalize parts', r => at(r.start));
         case 'normalizeFade': return `Set the normalize fade to ${Math.round(b.normalizeFade * 1000)} ms`;
+        case 'eqRegions': return describeList(a.eqRegions, b.eqRegions, 'EQ part', 'EQ parts', r => at(r.start));
+        case 'eqFade': return `Set the EQ fade to ${Math.round(b.eqFade * 1000)} ms`;
         case 'noiseRegions': return describeList(a.noiseRegions, b.noiseRegions, 'noise part', 'noise parts', r => at(r.start));
         default: return 'Edit';
     }

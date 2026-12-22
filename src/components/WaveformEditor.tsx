@@ -810,8 +810,9 @@ const flatAutomation = (duration: number): AutomationPoint[] => [
 ];
 /** Seconds. Short, so the next slice keeps its attack; enough to avoid a click. */
 const SLICE_CUT_CROSSFADE = 0.002;
-/** Seconds the gain of a normalized part fades over. Enough to avoid a click. */
-const NORMALIZE_FADE = 0.02;
+/** Seconds the effect on a part fades in and out over, inside each end, in Normalize and EQ. Enough to avoid a click. */
+const PART_FADE = 0.02;
+const partCount = (n: number) => `${n} part${n === 1 ? '' : 's'}`;
 /** dBFS the Limiter normalizes to after limiting, when its Normalize is on. */
 const LIMITER_NORMALIZE_DB = -1;
 /** Denoise's settings with the noise parts as they are on the wave. */
@@ -1095,12 +1096,12 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     const [normalizationLevel, setNormalizationLevel] = useState<number>(-1);
     const [hasTrimmed, setHasTrimmed] = useState(false);
 
-    // Unsaved edits of the Slicer, Cutter, Automation, Pitch, Normalize and Denoise, with their undo
+    // Unsaved edits of the Slicer, Cutter, Automation, Pitch, Normalize, EQ and Denoise, with their undo
     const edits = useUndoable<ToolEdits>(() => ({
         slicePoints: NONE, tempo: null, cutRegions: NONE, cutCrossfade: 0.01, automationPoints: NONE, smooth: false, pitchRegions: NONE,
-        normalizeRegions: NONE, normalizeFade: NORMALIZE_FADE, noiseRegions: NONE,
+        normalizeRegions: NONE, normalizeFade: PART_FADE, eqRegions: NONE, eqFade: PART_FADE, noiseRegions: NONE,
     }), { isStep: isEditStep });
-    const { slicePoints, tempo, cutRegions, cutCrossfade, automationPoints, smooth, pitchRegions, normalizeRegions, normalizeFade, noiseRegions } = edits.value;
+    const { slicePoints, tempo, cutRegions, cutCrossfade, automationPoints, smooth, pitchRegions, normalizeRegions, normalizeFade, eqRegions, eqFade, noiseRegions } = edits.value;
     const gesture = useGesture();
     /** The user's change to a tool: a step to undo. Everything one drag or click changes is one step. */
     const editTool = <K extends ToolEditKey>(key: K, value: ToolEdits[K] | ((now: ToolEdits[K]) => ToolEdits[K])) =>
@@ -1261,7 +1262,9 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         || automationPoints[0].time !== 0
         || Math.abs(automationPoints[1].time - (originalBuffer?.duration || 0)) > 0.01
     );
-    const isEqDirty = eqLow !== 0 || eqMid !== 0 || eqHigh !== 0 || (isAdvancedEQ && advancedEQBands.some(v => v !== 0));
+    /** EQ's bands: the part of EQ that undo doesn't cover, and what Apply needs. */
+    const isEqSettingsDirty = eqLow !== 0 || eqMid !== 0 || eqHigh !== 0 || (isAdvancedEQ && advancedEQBands.some(v => v !== 0));
+    const isEqDirty = isEqSettingsDirty || eqRegions.length > 0;
     const isLimiterDirty = limiterThreshold !== -6 || limiterCeiling !== -0.3;
     const isPitchDirty = pitchRegions.some(r => r.semitones !== 0);
     const isCutterDirty = cutRegions.length > 0;
@@ -1308,7 +1311,8 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         let currentToolIsDirty = false;
         if (activeTool === 'trim') currentToolIsDirty = isTrimDirty;
         else if (activeTool === 'automation') currentToolIsDirty = isAutomationDirty;
-        else if (activeTool === 'eq') currentToolIsDirty = isEqDirty;
+        // Parts with every band at 0 have nothing to apply. They stay for when EQ opens again.
+        else if (activeTool === 'eq') currentToolIsDirty = isEqSettingsDirty;
         else if (activeTool === 'limiter') currentToolIsDirty = isLimiterDirty;
         else if (activeTool === 'pitch') currentToolIsDirty = isPitchDirty;
         else if (activeTool === 'cutter') currentToolIsDirty = isCutterDirty;
@@ -1415,6 +1419,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             case 'eq':
                 setEqLow(0); setEqMid(0); setEqHigh(0);
                 setAdvancedEQBands(new Array(10).fill(0));
+                change('eqRegions', NONE);
                 break;
             case 'limiter':
                 setLimiterThreshold(-6);
@@ -1463,6 +1468,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         setEqMid(0);
         setEqHigh(0);
         setAdvancedEQBands(new Array(10).fill(0));
+        editTool('eqRegions', NONE);
         setLimiterThreshold(-6);
         setLimiterCeiling(-0.3);
         setNormalizationLevel(-1); // Reset normalize tool state
@@ -2715,17 +2721,24 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     };
 
     // EQ Handlers
+    /**
+     * The file through the EQ: inside its parts, or the whole of it. Then, with Norm on, the
+     * whole file normalized. The preview and Apply both go through here.
+     */
+    const eqBuffer = async (source: AudioBuffer) => {
+        const processed = isAdvancedEQ
+            ? await audioProcessor.applyAdvancedEQ(source, ADVANCED_EQ_FREQS.map((f, i) => ({ freq: f, gain: advancedEQBands[i] })))
+            : await audioProcessor.applyEQ(source, eqLow, eqMid, eqHigh);
+        const parts = eqRegions.map(r => ({ start: r.start, end: r.end }));
+        const mixed = parts.length ? audioProcessor.mixParts(source, processed, parts, eqFade) : processed;
+        return eqNormalize ? audioProcessor.normalize(mixed) : mixed;
+    };
+
     const handlePreviewEQ = async () => {
         if (!originalBuffer || !wavesurfer.current) return;
         try {
             setIsProcessing(true);
-            let processed = isAdvancedEQ
-                ? await audioProcessor.applyAdvancedEQ(originalBuffer, ADVANCED_EQ_FREQS.map((f, i) => ({ freq: f, gain: advancedEQBands[i] })))
-                : await audioProcessor.applyEQ(originalBuffer, eqLow, eqMid, eqHigh);
-
-            if (eqNormalize) {
-                processed = await audioProcessor.normalize(processed);
-            }
+            const processed = await eqBuffer(originalBuffer);
 
             const meta = { ...(metadata || {}), slicePoints, tempo: tempo || undefined, id: metadata?.id || slot.fileId || uuidv4() };
             const newBlob = await audioProcessor.toWav(processed, meta);
@@ -2762,17 +2775,12 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         }
         setIsProcessing(true);
         try {
-            let processed = isAdvancedEQ
-                ? await audioProcessor.applyAdvancedEQ(originalBuffer, ADVANCED_EQ_FREQS.map((f, i) => ({ freq: f, gain: advancedEQBands[i] })))
-                : await audioProcessor.applyEQ(originalBuffer, eqLow, eqMid, eqHigh);
+            const processed = await eqBuffer(originalBuffer);
 
-            if (eqNormalize) {
-                processed = await audioProcessor.normalize(processed);
-            }
-
-            const desc = isAdvancedEQ
+            const desc = (isAdvancedEQ
                 ? `Advanced EQ (10 bands)`
-                : `EQ (L:${eqLow > 0 ? '+' : ''}${eqLow} M:${eqMid > 0 ? '+' : ''}${eqMid} H:${eqHigh > 0 ? '+' : ''}${eqHigh})`;
+                : `EQ (L:${eqLow > 0 ? '+' : ''}${eqLow} M:${eqMid > 0 ? '+' : ''}${eqMid} H:${eqHigh > 0 ? '+' : ''}${eqHigh})`)
+                + (eqRegions.length ? ` on ${partCount(eqRegions.length)}` : '');
 
             const meta = { ...(metadata || {}), slicePoints, tempo: tempo || undefined, id: metadata?.id || slot.fileId || uuidv4(), processing: ['eq' as const] };
             const newBlob = encodeWAV(processed, meta);
@@ -2780,6 +2788,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
 
             setEqLow(0); setEqMid(0); setEqHigh(0);
             setAdvancedEQBands(new Array(10).fill(0));
+            setTool('eqRegions', NONE);
             setActiveTool(null);
             setIsPreviewingEQ(false);
             setHasNormalized(false);
@@ -2821,9 +2830,11 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         setDraggingSliderIdx(null);
     };
 
+    /** Reset Tool: the bands to 0, the 3 bands, and no parts (a step undo takes back). */
     const handleResetEQ = () => {
         setEqLow(0); setEqMid(0); setEqHigh(0);
         setAdvancedEQBands(new Array(10).fill(0));
+        editTool('eqRegions', NONE);
         setIsAdvancedEQ(false);
         setIsPreviewingEQ(false);
         if (isPreviewingEQ && currentBlob && wavesurfer.current) {
@@ -3184,7 +3195,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
 
 
     // Cutter Handlers
-    const pickingSlices = (activeTool === 'cutter' || activeTool === 'normalize') && pickSlices && slicePoints.length > 0 && !isPreviewingCut;
+    const pickingSlices = (activeTool === 'cutter' || activeTool === 'normalize' || activeTool === 'eq') && pickSlices && slicePoints.length > 0 && !isPreviewingCut;
 
     const slicePointsAfterCut = (cuts: Span[], crossfade: number) => !originalBuffer ? [] :
         cutSlicePoints(slicePoints, cutLayout(cuts, originalBuffer.length, originalBuffer.sampleRate, crossfade), originalBuffer.sampleRate);
@@ -3999,7 +4010,8 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                 : [])
             : ([['Low', eqLow], ['Mid', eqMid], ['High', eqHigh]] as const).flatMap(([band, v]) => v !== 0 ? [`${band} ${signed(v, 'dB')}`] : []);
         if (eqParts.length > 0) {
-            list.push({ tool: 'eq', detail: eqParts.join(', ') + (eqNormalize ? ', then normalize' : '') });
+            const where = eqRegions.length ? `, on ${partCount(eqRegions.length)}, ${Math.round(eqFade * 1000)} ms fade` : '';
+            list.push({ tool: 'eq', detail: eqParts.join(', ') + where + (eqNormalize ? ', then normalize' : '') });
         }
 
         // With Normalize on, Auto's ceiling makes no difference: normalizing undoes its gain.
@@ -4118,7 +4130,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         : { label: edit ? describeEdit(edit.before, edit.after) : '' };
 
     /** A tool with unsaved settings undo doesn't cover. A step past them would seem to do nothing, or drop them. */
-    const uncoveredTool = (): ToolId => isEqDirty ? 'eq' : isLimiterDirty ? 'limiter' : isDenoiseSettingsDirty ? 'denoise'
+    const uncoveredTool = (): ToolId => isEqSettingsDirty ? 'eq' : isLimiterDirty ? 'limiter' : isDenoiseSettingsDirty ? 'denoise'
         : listUnappliedTools().some(({ tool }) => tool === 'loop') ? 'loop' : isTrimDirty ? 'trim' : null;
 
     /** That many steps back (negative) or on: one by a key or a button, more from the list of actions. */
@@ -5056,7 +5068,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                     <input id="normalize-fade" type="range" min="0" max="0.5" step="0.001" value={normalizeFade}
                                                         disabled={!isNormalizeDirty}
                                                         onChange={(e) => editTool('normalizeFade', Number(e.target.value))}
-                                                        onDoubleClick={() => editTool('normalizeFade', NORMALIZE_FADE)}
+                                                        onDoubleClick={() => editTool('normalizeFade', PART_FADE)}
                                                         className="w-20 h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-yellow-500 disabled:cursor-not-allowed"
                                                     />
                                                 </div>
@@ -5537,6 +5549,44 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                 )}
                                             </div>
 
+                                            <div className="flex items-center gap-4 phone:flex-wrap phone:gap-2 bg-black/40 p-1.5 rounded-lg border border-gray-800">
+                                                <div className="flex flex-col gap-0.5 min-w-[4.5rem]">
+                                                    <div className="text-[10px] uppercase font-bold text-gray-500">Parts</div>
+                                                    <div className="text-xs font-bold text-purple-400">{eqRegions.length ? partCount(eqRegions.length) : 'Whole file'}</div>
+                                                </div>
+                                                <div className={`flex flex-col gap-1 min-w-[6rem] ${eqRegions.length ? '' : 'opacity-40'}`}
+                                                    onMouseEnter={() => setHelpText(eqRegions.length ? "EQ fade inside each end of a part (DBL-Click to Reset)" : "The fade is for parts. Add one on the wave first")}
+                                                    onMouseLeave={() => setHelpText("")}
+                                                >
+                                                    <div className="flex justify-between items-center text-[10px] uppercase font-bold text-gray-500">
+                                                        <label htmlFor="eq-fade">Fade</label>
+                                                        <span className="text-purple-400">{Math.round(eqFade * 1000)}ms</span>
+                                                    </div>
+                                                    <input id="eq-fade" type="range" min="0" max="0.5" step="0.001" value={eqFade}
+                                                        disabled={!eqRegions.length}
+                                                        onChange={(e) => editTool('eqFade', Number(e.target.value))}
+                                                        onDoubleClick={() => editTool('eqFade', PART_FADE)}
+                                                        className="w-20 h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-purple-400 disabled:cursor-not-allowed"
+                                                    />
+                                                </div>
+                                                {slicePoints.length > 0 && (
+                                                    <button
+                                                        onClick={() => setPickSlices(!pickSlices)}
+                                                        aria-pressed={pickSlices}
+                                                        className={`flex items-center gap-1.5 px-2 py-1.5 rounded text-[10px] font-bold uppercase transition-colors ${pickSlices ? 'bg-purple-500 text-white' : 'bg-gray-800 hover:bg-gray-700 text-purple-400'}`}
+                                                        onMouseEnter={() => setHelpText("Click whole slices to EQ them, instead of drawing parts")}
+                                                        onMouseLeave={() => setHelpText("")}
+                                                    >
+                                                        <Flag size={12} /> Pick slices
+                                                    </button>
+                                                )}
+                                                <div className="text-[9px] text-gray-500 max-w-[120px] leading-tight">
+                                                    {pickingSlices ? 'Click a slice to add it, again to take it out.'
+                                                        : eqRegions.length ? 'Drag edges. Delete removes the selected part.'
+                                                            : 'Double-click the wave to add a part. None: the whole file.'}
+                                                </div>
+                                            </div>
+
                                             <div className="h-6 w-px bg-gray-800 phone:hidden"></div>
 
                                             <div className="flex items-center gap-2 phone:flex-wrap">
@@ -5555,7 +5605,13 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                     className={`flex items-center gap-2 px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wider transition-colors border ${(!isAdvancedEQ && eqLow === 0 && eqMid === 0 && eqHigh === 0) ? 'bg-gray-900 border-gray-800 text-gray-600 cursor-not-allowed' : 'bg-gray-800 hover:bg-green-600 text-green-400 hover:text-white border-green-900/50'}`}
                                                     onMouseEnter={() => setHelpText("Apply EQ & Create Version")}
                                                     onMouseLeave={() => setHelpText("")}
-                                                ><Check size={12} /> Apply</button>
+                                                ><Check size={12} /> Apply{eqRegions.length ? ` to ${partCount(eqRegions.length)}` : ''}</button>
+                                                <button onClick={() => editTool('eqRegions', NONE)}
+                                                    disabled={!eqRegions.length}
+                                                    className={`flex items-center gap-2 px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wider transition-colors ${!eqRegions.length ? 'opacity-50 cursor-not-allowed bg-gray-900 text-gray-600 border border-gray-800' : 'bg-gray-800 hover:bg-red-900/50 text-red-400 border border-transparent hover:border-red-900/30'}`}
+                                                    onMouseEnter={() => setHelpText("Remove the parts: EQ works on the whole file again")}
+                                                    onMouseLeave={() => setHelpText("")}
+                                                ><RotateCcw size={12} /> Clear parts</button>
                                                 <button onClick={handleResetEQ}
                                                     disabled={!isEqDirty}
                                                     className={`flex items-center gap-2 px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wider transition-colors ${!isEqDirty ? 'opacity-50 cursor-not-allowed bg-gray-900 text-gray-600 border border-gray-800' : 'bg-gray-800 hover:bg-red-900/50 text-red-400 border border-transparent hover:border-red-900/30'}`}
@@ -6495,6 +6551,21 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                             label={`${normalizationLevel} dB`}
                                         />
 
+                                        {/* EQ's parts */}
+                                        <CutterOverlay
+                                            look="eq"
+                                            regions={eqRegions}
+                                            duration={editorDuration}
+                                            width={contentWidth}
+                                            height={waveHeight}
+                                            onRegionsChange={(updated) => editTool('eqRegions', updated)}
+                                            active={activeTool === 'eq'}
+                                            pickSlices={pickingSlices}
+                                            snapPoints={slicePoints}
+                                            snapToSlices={snapToSlices}
+                                            fade={eqFade}
+                                        />
+
                                         {/* Denoise's noise parts, in From noise */}
                                         <CutterOverlay
                                             look="noise"
@@ -6934,7 +7005,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                             onClick={() => { handleApplyEQ(); setShowAdvancedEQModal(false); }}
                                             className="flex items-center gap-1.5 px-4 py-1.5 bg-green-600 hover:bg-green-500 text-white rounded-lg text-[10px] font-black uppercase tracking-wider transition-all shadow-lg shadow-green-900/20"
                                         >
-                                            <Check size={14} strokeWidth={3} /> APPLY
+                                            <Check size={14} strokeWidth={3} /> Apply{eqRegions.length ? ` to ${partCount(eqRegions.length)}` : ''}
                                         </button>
                                     </div>
                                 </div>
