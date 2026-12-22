@@ -1015,9 +1015,14 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     /** The tool whose preview is on the A/B player: its Hear original works. */
     const [abTool, setAbTool] = useState<ToolId>(null);
     const [hearOriginal, setHearOriginal] = useState(false);
+    const hearOriginalRef = useRef(false);
+    hearOriginalRef.current = hearOriginal;
+    /** The preview and the file on the A/B player, and whose preview it is: Loop over the parts plays them too. */
+    const abTakesRef = useRef<{ tool: ToolId; takes: AudioBuffer[] } | null>(null);
     /** Back to WaveSurfer's own sound. Any blob loaded into it, or the instance replaced, ends A/B. */
     const disarmAB = () => {
         abRef.current?.stop(0);
+        abTakesRef.current = null;
         setAbTool(null);
         setHearOriginal(false);
         if (!abArmedRef.current) return;
@@ -1034,16 +1039,18 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         const ws = wavesurfer.current;
         if (!source || !ws || Math.abs(preview.duration - source.duration) > 0.01) return;
         (abRef.current ??= new ABPlayer()).load([preview, source]);
+        abTakesRef.current = { tool, takes: [preview, source] };
         abArmedRef.current = true;
         ws.setMuted(true);
         setAbTool(tool);
         setHearOriginal(false);
     };
-    /** Hear original on or off: a crossfade at once, from the same moment. */
+    /** Hear original on or off: a crossfade at once, from the same moment, on whichever player plays. */
     const toggleHearOriginal = () => {
         const on = !hearOriginal;
         setHearOriginal(on);
         abRef.current?.hear(on ? 1 : 0);
+        looperRef.current?.hear(on ? 1 : 0);
     };
 
     const loadPreviewBlob = async (blob: Blob) => {
@@ -2144,23 +2151,34 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
 
 
 
+    /** Normalize's or EQ's parts while that tool is open: Loop plays only them. */
+    const loopParts: Span[] = (activeTool === 'normalize' ? normalizeRegions : activeTool === 'eq' ? eqRegions : NONE).map(r => ({ start: r.start, end: r.end }));
+    const loopPartsRef = useRef(loopParts);
+    loopPartsRef.current = loopParts;
+    const loopPartsKey = JSON.stringify(loopParts);
+
     /*
      * What a looped play would loop: the rendered crossfade while the loop tool
-     * previews it, the selection in the trim and loop tools, the whole file
-     * otherwise. Null when another tool's preview is under the wave — that audio
+     * previews it, Normalize's or EQ's parts (during its preview, the preview and the
+     * file, for Hear original), the selection in the trim and loop tools, the whole
+     * file otherwise. Null when another tool's preview is under the wave — that audio
      * only exists as WaveSurfer's blob, so it loops the old way.
      */
-    const loopSource = (): { buffer: AudioBuffer, start: number, end: number } | null => {
+    const loopSource = (): { takes: AudioBuffer[], spans: Span[], parts: boolean } | null => {
         const preview = previewLoopBufferRef.current;
-        if (preview) return { buffer: preview, start: 0, end: preview.duration };
+        if (preview) return { takes: [preview], spans: [{ start: 0, end: preview.duration }], parts: false };
         const buffer = originalBufferRef.current;
-        if (!buffer || isPreviewLoadedRef.current) return null;
+        if (!buffer) return null;
         const tool = activeToolRef.current;
-        if (tool === 'trim' || tool === 'loop') {
-            const { start, end } = getEditRegion();
-            return { buffer, start, end };
+        const parts = loopPartsRef.current;
+        if (parts.length) {
+            if (!isPreviewLoadedRef.current) return { takes: [buffer], spans: parts, parts: true };
+            const ab = abTakesRef.current;
+            return ab && ab.tool === tool ? { takes: ab.takes, spans: parts, parts: true } : null;
         }
-        return { buffer, start: 0, end: buffer.duration };
+        if (isPreviewLoadedRef.current) return null;
+        if (tool === 'trim' || tool === 'loop') return { takes: [buffer], spans: [getEditRegion()], parts: false };
+        return { takes: [buffer], spans: [{ start: 0, end: buffer.duration }], parts: false };
     };
 
     /** Starts looped playback at `from`. False when there is nothing it can loop. */
@@ -2170,12 +2188,25 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         if (wavesurfer.current?.isPlaying()) wavesurfer.current.pause();
         isPausingRef.current = false;
         setIsPausing(false);
-        // Play from outside the selection starts at the selection, as it always has.
-        // (A click on the wave while looping goes through seekEditor and plays in.)
-        const at = from >= src.start && from < src.end ? from : src.start;
-        void looper().play(src.buffer, src.start, src.end, at);
+        if (src.parts) {
+            // From outside the parts it starts at the next one.
+            void looper().playParts(src.takes, src.spans, from, hearOriginalRef.current ? 1 : 0);
+        } else {
+            // Play from outside the selection starts at the selection, as it always has.
+            // (A click on the wave while looping goes through seekEditor and plays in.)
+            const { start, end } = src.spans[0];
+            void looper().play(src.takes[0], start, end, from >= start && from < end ? from : start);
+        }
         setIsPlaying(true);
         return true;
+    };
+
+    /** A Normalize or EQ preview just loaded: with Loop on and parts on the wave, the looper plays them, else WaveSurfer plays. */
+    const playPreview = () => {
+        const ws = wavesurfer.current;
+        if (!ws) return;
+        if (isLoopingRef.current && startLooper(ws.getCurrentTime())) return;
+        void ws.play();
     };
 
     // Anything that stops the transport stops the looper.
@@ -2183,16 +2214,25 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         if (!isPlaying) looperRef.current?.stop();
     }, [isPlaying]);
 
-    // Dragging the selection, or switching tools, moves the loop while it plays.
+    // Dragging the selection or a part, or switching tools, moves the loop while it plays.
     useEffect(() => {
         const loop = looperRef.current;
         if (!loop?.isPlaying) return;
         const src = loopSource();
-        if (src) loop.setLoop(src.start, src.end);
-        else { loop.stop(); setIsPlaying(false); }
-        // loopSource reads refs only; these two are what move the loop.
+        if (!src) {
+            loop.stop();
+            setIsPlaying(false);
+        } else if (src.parts) {
+            if (loop.playsParts) loop.setParts(src.spans);
+            else void loop.playParts(src.takes, src.spans, loop.position(), hearOriginalRef.current ? 1 : 0);
+        } else if (loop.playsParts) {
+            void loop.play(src.takes[0], src.spans[0].start, src.spans[0].end, loop.position());
+        } else {
+            loop.setLoop(src.spans[0].start, src.spans[0].end);
+        }
+        // loopSource reads refs only; these three are what move the loop.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [regionState, activeTool]);
+    }, [regionState, activeTool, loopPartsKey]);
 
     // The loop button mid-play: hand the transport over without stopping the sound.
     useEffect(() => {
@@ -2750,7 +2790,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                     }
                     await loadPreviewBlob(newBlob);
                     armAB(processed, 'eq');
-                    wavesurfer.current.play();
+                    playPreview();
                 }
             });
             setIsPreviewingEQ(true);
@@ -3154,7 +3194,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                 await loadPreviewBlob(blob);
                 armAB(processed, 'normalize');
                 if (from > 0) wavesurfer.current.setTime(from);
-                wavesurfer.current.play();
+                playPreview();
             });
             if (previewingVersionId) {
                 previewAudio.pause();
@@ -6549,6 +6589,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                             snapToSlices={snapToSlices}
                                             fade={normalizeFade}
                                             label={`${normalizationLevel} dB`}
+                                            onSeek={seekEditor}
                                         />
 
                                         {/* EQ's parts */}
@@ -6564,6 +6605,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                             snapPoints={slicePoints}
                                             snapToSlices={snapToSlices}
                                             fade={eqFade}
+                                            onSeek={seekEditor}
                                         />
 
                                         {/* Denoise's noise parts, in From noise */}

@@ -28,6 +28,8 @@ interface CutterOverlayProps {
     fade?: number;
     /** Over each part. Default: the look's own. */
     label?: string;
+    /** A click on the wave or a part, not a drag, seeks there too. */
+    onSeek?: (time: number) => void;
 }
 
 const LOOKS = {
@@ -51,6 +53,7 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
     look = 'cut',
     fade = 0,
     label,
+    onSeek,
 }) => {
     const tone = LOOKS[look];
     const svgRef = useRef<SVGSVGElement>(null);
@@ -137,6 +140,14 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
         onRegionsChange(updated);
     }, [active, getMouseX, xToTime, duration, regions, onRegionsChange]);
 
+    /** A drag moved a part or an edge: the click that ends it is not a seek. */
+    const draggedRef = useRef(false);
+    const seekAt = useCallback((e: React.MouseEvent) => {
+        const dragged = draggedRef.current;
+        draggedRef.current = false;
+        if (!dragged) onSeek?.(xToTime(getMouseX(e)));
+    }, [onSeek, xToTime, getMouseX]);
+
     // Click to select/deselect
     const handleRegionClick = useCallback((e: React.MouseEvent, regionId: string) => {
         if (!active || isPreviewing) return;
@@ -146,15 +157,17 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
             selected: r.id === regionId ? !r.selected : false,
         }));
         onRegionsChange(updated);
-    }, [active, regions, onRegionsChange]);
+        seekAt(e);
+    }, [active, isPreviewing, regions, onRegionsChange, seekAt]);
 
     // Click on background to deselect all
-    const handleBackgroundClick = useCallback((_e: React.MouseEvent) => {
+    const handleBackgroundClick = useCallback((e: React.MouseEvent) => {
         if (!active || isPreviewing) return;
         // Only deselect if not double-clicking
         const updated = regions.map(r => ({ ...r, selected: false }));
         onRegionsChange(updated);
-    }, [active, regions, onRegionsChange]);
+        seekAt(e);
+    }, [active, isPreviewing, regions, onRegionsChange, seekAt]);
 
     // Start drag for creating or resizing
     const handleEdgeMouseDown = useCallback((e: React.MouseEvent, regionId: string, edge: 'start' | 'end') => {
@@ -163,6 +176,7 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
         e.stopPropagation();
         const region = regions.find(r => r.id === regionId);
         if (!region) return;
+        draggedRef.current = false;
         setDragState({
             type: edge === 'start' ? 'resize-start' : 'resize-end',
             regionId,
@@ -181,6 +195,7 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
         // Select this region
         const updated = regions.map(r => ({ ...r, selected: r.id === regionId }));
         onRegionsChange(updated);
+        draggedRef.current = false;
         setDragState({
             type: 'move',
             regionId,
@@ -198,6 +213,7 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
             if (!svgRef.current || !dragState.originalRegion) return;
             const currentX = getMouseX(e);
             const dx = currentX - dragState.startX;
+            if (Math.abs(dx) > 2) draggedRef.current = true;
             const dt = (dx / width) * duration;
             const orig = dragState.originalRegion;
 
