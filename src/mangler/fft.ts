@@ -1,5 +1,5 @@
 /**
- * A plain radix-2 FFT for the hit detector: in place, on two Float64Arrays
+ * A plain radix-2 FFT for the hit detector and Denoise: in place, on two Float64Arrays
  * (real, imaginary). The bit-reversal table and twiddles are built once per size.
  */
 
@@ -58,5 +58,16 @@ export function fft(re: Float64Array, im: Float64Array): void {
                 re[a] += tr; im[a] += ti;
             }
         }
+    }
+}
+
+/** Inverse of `fft`, in place: conjugate, forward, conjugate, and divide by the size. */
+export function ifft(re: Float64Array, im: Float64Array): void {
+    const n = re.length;
+    for (let i = 0; i < n; i++) im[i] = -im[i];
+    fft(re, im);
+    for (let i = 0; i < n; i++) {
+        re[i] /= n;
+        im[i] = -im[i] / n;
     }
 }
