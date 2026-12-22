@@ -159,7 +159,8 @@ export const UsbConfigBar: React.FC<UsbConfigBarProps> = ({ config, onRead, onDo
                 <span className={ROW_LABEL}><Usb size={12} /> USB</span>
                 {button(<><FileDown size={14} /> Read</>, () => void start('read'))}
                 {button(<><HardDrive size={14} /> Write</>, () => void start('write'), true)}
-                <div className="min-w-0 flex-1 text-[11px]">{status}</div>
+                {/* Under the buttons when they leave it less than 12rem, not squeezed into a column */}
+                <div className="min-w-0 grow basis-48 text-[11px]">{status}</div>
                 {actions}
             </div>
             {writtenNote}
