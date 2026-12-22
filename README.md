@@ -52,9 +52,10 @@ The app opens on a hub, grouped by what you came to do:
     -   **Limiter**: Ceiling limiter to prevent clipping and control peak output level. *Normalize -1 dB*, on to start, brings the peak to -1 dB after limiting.
     -   **Normalize**: Bring the file's peak to a level. Or mark parts on the wave, or *Pick slices*: each part's peak goes to the same level, and the gain fades in and out inside the part so the edges don't click. *Preview* plays it before Apply.
     -   **Hear original**: During a preview in Automation, EQ, Denoise, the Limiter or Normalize, switch to the file as it is, from the same moment, for A/B listening. Switch back and forth while it plays, with no gap.
+    -   **Loop over the parts**: In Normalize and EQ, with parts on the wave, the Loop button plays only the parts, one after the other, then from the first again. Also during a preview, and Hear original switches while it loops. A click on the wave plays on from there, or between the parts from the next one.
     -   **Cutter**: Cut out unwanted sections and merge remaining pieces with a crossfade. In a sliced file, *Pick slices* cuts whole slices with a click.
     -   **Slicer / Cue**: Up to 255 slices with keyboard/MIDI auditioning. *Cut slice* takes a slice's audio out of the file. They reach the card as cue points, which the Spotykach's slice mode plays.
-    -   **Undo and redo**: Ctrl+Z and Ctrl+Shift+Z step through markers, cuts, volume, pitch, normalize parts and noise parts, then back through the saved versions. *History ▸ Actions* lists every step: click one to go straight to it. The settings of Trim/Fade, EQ, Limiter, Denoise and Loop are not covered yet.
+    -   **Undo and redo**: Ctrl+Z and Ctrl+Shift+Z step through markers, cuts, volume, pitch, normalize and EQ parts and noise parts, then back through the saved versions. *History ▸ Actions* lists every step: click one to go straight to it. The settings of Trim/Fade, EQ, Limiter, Denoise and Loop are not covered yet.
     -   **Clean up**: *History ▸ Versions ▸ Clean up* removes a file's versions in between and keeps the original and the current one, or only the current one.
     -   **Stereo**: split stereo files into two mono files with visual feedback of the two channels.
     -   **Mangler**: a new take from random snippets of the open file, with a cue point at each snippet.
