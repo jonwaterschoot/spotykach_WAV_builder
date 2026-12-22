@@ -2839,6 +2839,16 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
 
     const handlePreviewLimiter = async () => {
         if (!originalBuffer || !wavesurfer.current) return;
+        // The button reads Stop during a preview: back to the file.
+        if (isPreviewingLimiter) {
+            setIsPreviewingLimiter(false);
+            triggerSafePause(async () => {
+                if (!currentBlob) return;
+                setIsPlaying(false);
+                await loadSourceBlob(currentBlob);
+            });
+            return;
+        }
         try {
             setIsProcessing(true);
             const processed = await limitBuffer(originalBuffer);
