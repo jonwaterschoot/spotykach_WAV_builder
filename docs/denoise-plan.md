@@ -84,10 +84,10 @@ These are the defaults for now. Step 2's click-test checks them on real samples.
   - **Amount** and **Threshold**, double-click to reset.
   - **Preview** and Stop, **Hear removed** (a toggle that plays what the gate takes out), **Apply**, **Reset Tool**.
 - Apply makes a version named "Denoised (Auto, 12 dB, threshold 8 dB)" or "Denoised (1.4 s of noise, 12 dB, threshold 8 dB)", tagged `denoised`. The tag is added to the `processing` type in `types.ts`, `App.tsx` and the editor's `onSave` props.
-- After Apply the tool stays open, like Normalize, for a second pass on the new version. The mode, the sliders and the noise parts stay as they were, so a second From noise pass learns what noise is left in the same parts.
+- After Apply the tool stays open, like Normalize, for a second pass on the new version. The mode, the sliders and the noise parts stay as they were, so a second From noise pass learns what noise is left in the same parts. Another tool's version clears the noise parts: a Trim or a Cut moves the audio under them.
 - Apply can be awaited: the pause before it is in the Apply button, not inside the apply, so Apply & Switch opens the next tool only after the version is saved. Normalize had this race, and it was fixed this way.
 - Unsaved work: a setting or a noise part that differs from the last Apply (from the defaults and no parts, before the first Apply) lights the tool's dot, stops Save (`listUnappliedTools`) and asks on a tool switch. Right after Apply the tool is clean, so Save goes through. `applyActiveTool`, `resetToolState` and `handleDiscardChanges` get a `denoise` case.
-- The noise parts are in `ToolEdits` as `noiseRegions`, so undo and History cover them ("Add noise part at 1.20 s"). The mode and the sliders are plain state, like the Limiter's.
+- The noise parts are in `ToolEdits` as `noiseRegions`, so undo and History cover them ("Add noise part at 1.20 s"). The mode and the sliders are plain state, like the Limiter's. Only the sliders stop undo with "Undo doesn't cover Denoise settings".
 
 ## Decisions (Dec 22, 2026)
 
@@ -169,7 +169,8 @@ One branch each, stacked on the one before. Step 1 starts from the top of the cu
    - Apply & Switch has no button to turn off, so below 0.25 s Apply stops with "Mark at least 0.25 s of noise first, or pick Auto".
    - The noise parts snap to the slice markers when Snap is on, like the cut parts.
    - History's note named Trim/Fade, EQ, Limiter and Loop as the tools it lists once applied. It now names the Denoise settings too (`f2e0b13`).
-   - Open: the noise parts stay on every version that loads, not only on the one Denoise makes. After a Trim or a Cut they mark the old times, over other audio. Normalize's and Pitch's parts are cleared on a load instead. Clearing the noise parts there also means clearing them from the last Apply, or Denoise counts as unsaved, so it waits for the click-test.
+   - Fixed after the click-test (`9627bdf`): the noise parts stayed on every version that loaded, so after a Trim or a Cut they marked other audio. Now another tool's version clears them, as it clears Normalize's and Pitch's parts. Undo back to the Denoise version brings them back, and Denoise stays clean.
+   - Fixed after the click-test (`11f0cb4`): before the first From noise Apply, Ctrl+Z on a noise part stopped with "Undo doesn't cover Denoise settings". The switch to From noise counted as a setting undo doesn't cover. Only the sliders count now.
 
 ## Later
 

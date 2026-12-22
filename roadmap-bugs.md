@@ -46,7 +46,8 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
     - [ ] Under 0.25 s marked: Preview and Apply are off, and the hint says how much is needed.
     - [ ] Ctrl+Z takes back a noise part, and History names it.
     - [ ] After Apply the noise parts are still there, and a second Apply turns down what noise is left.
-    - [ ] From noise Apply, then Trim the start: the noise parts stay at the old times. Decide if they should clear.
+    - [ ] From noise Apply, then a Trim or a Cut: the noise parts are gone, and Denoise is clean. Ctrl+Z back brings them back.
+    - [ ] Before any Apply: switch to From noise, mark a part, and Ctrl+Z takes it back.
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
 - [ ] Code health: one item per session, from the list below.
