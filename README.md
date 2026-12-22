@@ -46,7 +46,7 @@ The app opens on a hub, grouped by what you came to do:
     -   **Trim / Fade**: Set start/end trim points and apply fade-in/fade-out curves. **Hardware Constraints**: Visual indicators for the strictly enforced 42-second hardware buffer limit.
     -   **Automation**: Draw volume automation envelopes over time (ramps, dips, custom shapes).
     -   **Loop**: Seamless loops, sample-accurate in playback. *Free* takes any selection and folds a crossfade over the seam. *BPM Sync* makes the loop a whole number of bars at a BPM (read from the file's name or tag, or detected), with an optional fade into the downbeat and slice markers per bar or beat.
-    -   **EQ**: 3-band, or 10-band equalizer for tonal shaping of the audio.
+    -   **EQ**: 3-band, or 10-band equalizer for tonal shaping of the audio. On the whole file, or mark parts on the wave, or *Pick slices*: the EQ fades in and out inside each part so the edges don't click, and the audio round the parts stays as it was.
     -   **Pitch**: Pitch-shift the sample or multiple parts of the sample.
     -   **Denoise**: Turn down steady noise, such as hiss, hum or room tone, and leave the music. *Auto* finds the noise in the quietest moments of each frequency. *From noise* learns it from parts you mark on the wave where only the noise plays, 0.25 s or more in all. *Hear removed* plays what it takes out. A note held through the whole file looks like noise to Auto, so mark the noise for that one. The tool stays open after Apply, for a second pass.
     -   **Limiter**: Ceiling limiter to prevent clipping and control peak output level. *Normalize -1 dB*, on to start, brings the peak to -1 dB after limiting.
