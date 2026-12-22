@@ -17,11 +17,7 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 - [x] The Limiter's Normalize, on `feat/limiter-normalize`: click-tested. The changelog entry comes with the release.
 - [x] Denoise in the editor, with Auto, From noise and Hear removed, and Hear original in Denoise, Automation, EQ, the Limiter and Normalize: click-tested, steps 1 to 6. The changelog entry comes with the release. → [denoise-plan.md](docs/denoise-plan.md)
 - [x] EQ on parts, and Loop over the parts in Normalize and EQ: click-tested, steps 1 to 3. The changelog entry comes with the release. → [eq-parts-plan.md](docs/eq-parts-plan.md)
-- [ ] The Slicer up to 128 slices, done on `feat/slicer-128`, not click-tested.
-  - [ ] Auto-Slice with 128: the counter reads 128/128, and a double-click adds no marker.
-  - [ ] Auto-Slice's count and Detect's Max stop at 128 when you type more.
-  - [ ] No markers: the counter reads 1/128. 64 slices, then a double-click: 65.
-  - [ ] On the device: a file with 128 slices, and CC 20 at 127 picks the last one.
+- [x] The Slicer up to 128 slices, on `feat/slicer-128`: click-tested. The changelog entry comes with the release.
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
 - [ ] Code health: one item per session, from the list below.
