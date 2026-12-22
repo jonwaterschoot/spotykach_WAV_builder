@@ -203,6 +203,14 @@ One branch each, stacked on the one before. Step 1 starts from the top of the cu
    **Done on `feat/hear-original-tools`** (`5e8b529`, `6319e65`, `a2e74eb`, `9aabefd`), stacked on step 4's branch. Not click-tested. Checked in headless Chrome with the tap, on 8 s of steady noise at −30 dBFS. EQ with its three bands at −12 dB played at −40.0 dBFS, the Limiter at its defaults at −14.6, and Normalize at −13.6 for 0 dB and −14.6 for −1 dB. In each, four switches went the right way, and the quietest 2.7 ms around them stayed within 1.5 dB of the quieter take, so there was no gap. Normalize with one part near 4 s: −30.0 dBFS before it, −13.7 in it. The Limiter's and Normalize's Stop, EQ's Reset Tool and Normalize's Apply during a preview each end A/B, and Play after them plays unmuted. Step 4's A/B checks, step 2's and step 3's browser checks, the noise parts checks and `check:normalize` pass again. Where it went past the step:
    - A fix that came up on the way (`6319e65`): the Limiter's button read Stop during a preview, but it rendered the preview again and played it from the start.
 
+6. **Hear original in Automation** (`feat/hear-original-automation`), asked for after step 5's click-test.
+   - [x] Hear original next to Automation's Preview. Its preview keeps the length, so it lines up.
+   - [x] The README's Hear original line names Automation.
+   - Click-test:
+     - Automation with a point moved: Preview, then Hear original on and off. No gap, and the envelope comes and goes.
+
+   **Done on `feat/hear-original-automation`**, stacked on step 5's branch. Not click-tested. Checked in headless Chrome with the tap, on 8 s of steady noise at −30 dBFS with the whole envelope at −12 dB: the preview played at −42.1 dBFS, four switches went the right way, and the quietest 2.7 ms around them was −43.0 dBFS, so there was no gap.
+
 ## Later
 
 - Denoising inside parts only, with Normalize's parts and fades.
