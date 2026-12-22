@@ -1223,8 +1223,11 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     const isNormalizeDirty = normalizeRegions.length > 0;
     const denoiseBase = denoiseApplied ?? DENOISE_START;
     const isDenoiseDirty = denoiseKey(denoiseNow) !== denoiseKey(denoiseBase);
-    /** The mode or a slider moved: the part of Denoise that undo doesn't cover. */
-    const isDenoiseSettingsDirty = denoiseMode !== denoiseBase.mode || denoiseAmount !== denoiseBase.amountDb || denoiseThreshold !== denoiseBase.thresholdDb;
+    /**
+     * A slider moved: the part of Denoise that undo doesn't cover. Not the mode: From noise is
+     * where the noise parts are marked, and undo of a part switches to it anyway.
+     */
+    const isDenoiseSettingsDirty = denoiseAmount !== denoiseBase.amountDb || denoiseThreshold !== denoiseBase.thresholdDb;
     const isSlicerDirty = slicePoints.length !== (initialSlicePoints?.length || 0) || slicePoints.some((p, i) => Math.abs(p - (initialSlicePoints?.[i] || 0)) > 0.001) || tempo !== initialTempo;
 
     // Calculated Dirty State
