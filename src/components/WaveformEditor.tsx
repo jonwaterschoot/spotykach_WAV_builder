@@ -1006,17 +1006,43 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
      * anything.
      */
     /*
-     * Denoise's Hear original: the preview and the file play in step on Web Audio while
-     * WaveSurfer, muted, stays the transport. Armed while a Denoise preview is on the wave.
+     * Hear original: during a preview, the preview and the file play in step on Web Audio
+     * while WaveSurfer, muted, stays the transport. A switch is a crossfade, with no gap.
      */
     const abRef = useRef<ABPlayer | null>(null);
     const abArmedRef = useRef(false);
+    /** The tool whose preview is on the A/B player: its Hear original works. */
+    const [abTool, setAbTool] = useState<ToolId>(null);
+    const [hearOriginal, setHearOriginal] = useState(false);
     /** Back to WaveSurfer's own sound. Any blob loaded into it, or the instance replaced, ends A/B. */
     const disarmAB = () => {
         abRef.current?.stop(0);
+        setAbTool(null);
+        setHearOriginal(false);
         if (!abArmedRef.current) return;
         abArmedRef.current = false;
         wavesurfer.current?.setMuted(false);
+    };
+    /**
+     * Puts `tool`'s preview on the A/B player, the file beside it, heard from the preview.
+     * Call it once the preview's blob is on the wave, before play. A preview of another
+     * length can't line up with the file: it gets no A/B.
+     */
+    const armAB = (preview: AudioBuffer, tool: ToolId) => {
+        const source = originalBufferRef.current;
+        const ws = wavesurfer.current;
+        if (!source || !ws || Math.abs(preview.duration - source.duration) > 0.01) return;
+        (abRef.current ??= new ABPlayer()).load([preview, source]);
+        abArmedRef.current = true;
+        ws.setMuted(true);
+        setAbTool(tool);
+        setHearOriginal(false);
+    };
+    /** Hear original on or off: a crossfade at once, from the same moment. */
+    const toggleHearOriginal = () => {
+        const on = !hearOriginal;
+        setHearOriginal(on);
+        abRef.current?.hear(on ? 1 : 0);
     };
 
     const loadPreviewBlob = async (blob: Blob) => {
@@ -1125,8 +1151,6 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     const [denoiseThreshold, setDenoiseThreshold] = useState(DENOISE_START.thresholdDb);
     /** Preview plays what the gate takes out, instead of what it keeps. */
     const [denoiseHearRemoved, setDenoiseHearRemoved] = useState(false);
-    /** During a preview: the file as it is plays instead, from the same moment (A/B). */
-    const [denoiseHearOriginal, setDenoiseHearOriginal] = useState(false);
     /** The key of the settings the preview on the wave was made with. Null: no Denoise preview. */
     const [denoisePreviewKey, setDenoisePreviewKey] = useState<string | null>(null);
     /** The button waiting for the worker. */
@@ -1526,6 +1550,8 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         // A new instance isn't muted: A/B ends with the old one.
         abRef.current?.stop(0);
         abArmedRef.current = false;
+        setAbTool(null);
+        setHearOriginal(false);
         if (pauseTimeoutRef.current) {
             clearTimeout(pauseTimeoutRef.current);
             pauseTimeoutRef.current = null;
@@ -2706,6 +2732,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                         setPreviewingVersionId(null);
                     }
                     await loadPreviewBlob(newBlob);
+                    armAB(processed, 'eq');
                     wavesurfer.current.play();
                 }
             });
@@ -2820,6 +2847,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             triggerSafePause(async () => {
                 if (wavesurfer.current) {
                     await loadPreviewBlob(newBlob);
+                    armAB(processed, 'limiter');
                     wavesurfer.current.play();
                 }
             });
@@ -2865,6 +2893,22 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         }
     };
 
+    /** Hear original, in a tool whose preview is the whole file at its own length. Off until that tool's preview plays. */
+    const hearOriginalButton = (tool: ToolId, on: string, off: string) => {
+        const ready = abTool === tool;
+        return (
+            <button onClick={toggleHearOriginal}
+                disabled={!ready}
+                aria-pressed={ready && hearOriginal}
+                className={`flex items-center gap-1.5 px-2 py-1.5 rounded text-[10px] font-bold uppercase transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${ready && hearOriginal ? on : `bg-gray-800 hover:bg-gray-700 disabled:hover:bg-gray-800 ${off}`}`}
+                onMouseEnter={() => setHelpText(ready ? "Switch to the file as it is, at the same moment. Again for the preview" : "Preview first, then switch between the file as it is and the preview")}
+                onMouseLeave={() => setHelpText("")}
+            >
+                <ArrowLeftRight size={12} /> Hear original
+            </button>
+        );
+    };
+
     // Denoise Handlers
     /**
      * The file on screen with the noise turned down: from the worker, or from the last run
@@ -2903,14 +2947,10 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         const preview = bufferOf(channels, source.sampleRate);
         const blob = encodeWAV(preview, meta);
         const from = isPreviewingDenoise ? wavesurfer.current?.getCurrentTime() ?? 0 : 0;
-        setDenoiseHearOriginal(false);
         triggerSafePause(async () => {
             if (!wavesurfer.current) return;
             await loadPreviewBlob(blob);
-            // The wave draws the preview, muted. The sound is the A/B player's: the preview, or the file.
-            (abRef.current ??= new ABPlayer()).load([preview, source]);
-            abArmedRef.current = true;
-            wavesurfer.current.setMuted(true);
+            armAB(preview, 'denoise');
             if (from > 0) wavesurfer.current.setTime(from);
             wavesurfer.current.play();
         });
@@ -2944,16 +2984,6 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         if (!kept || activeToolRef.current !== 'denoise') return;
         showDenoisePreview(source, kept, denoiseHearRemoved, key);
     };
-
-    /** Hear original on or off, during a preview: a crossfade at once, from the same moment. */
-    const toggleDenoiseHearOriginal = () => {
-        const original = !denoiseHearOriginal;
-        setDenoiseHearOriginal(original);
-        abRef.current?.hear(original ? 1 : 0);
-    };
-    useEffect(() => {
-        if (!isPreviewingDenoise) setDenoiseHearOriginal(false);
-    }, [isPreviewingDenoise]);
 
     /** Hear removed on or off. During a preview it switches what plays, from the same place. */
     const toggleDenoiseHearRemoved = async () => {
@@ -5438,6 +5468,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                     {isPreviewingEQ ? <RefreshCw size={12} /> : <Play size={12} />}
                                                     {isPreviewingEQ ? "Refresh" : "Preview"}
                                                 </button>
+                                                {hearOriginalButton('eq', 'bg-purple-500 text-white', 'text-purple-400')}
                                                 <button onClick={handleApplyEQ}
                                                     disabled={!isAdvancedEQ && eqLow === 0 && eqMid === 0 && eqHigh === 0}
                                                     className={`flex items-center gap-2 px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wider transition-colors border ${(!isAdvancedEQ && eqLow === 0 && eqMid === 0 && eqHigh === 0) ? 'bg-gray-900 border-gray-800 text-gray-600 cursor-not-allowed' : 'bg-gray-800 hover:bg-green-600 text-green-400 hover:text-white border-green-900/50'}`}
@@ -5549,15 +5580,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                 >
                                                     <Eye size={12} /> Hear removed
                                                 </button>
-                                                <button onClick={toggleDenoiseHearOriginal}
-                                                    disabled={!isPreviewingDenoise || denoiseBusy !== null}
-                                                    aria-pressed={denoiseHearOriginal}
-                                                    className={`flex items-center gap-1.5 px-2 py-1.5 rounded text-[10px] font-bold uppercase transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${denoiseHearOriginal ? 'bg-cyan-500 text-white' : 'bg-gray-800 hover:bg-gray-700 text-cyan-400 disabled:hover:bg-gray-800'}`}
-                                                    onMouseEnter={() => setHelpText(isPreviewingDenoise ? "Switch to the file as it is, at the same moment. Again for Denoise" : "Preview first, then switch between the file as it is and Denoise")}
-                                                    onMouseLeave={() => setHelpText("")}
-                                                >
-                                                    <ArrowLeftRight size={12} /> Hear original
-                                                </button>
+                                                {hearOriginalButton('denoise', 'bg-cyan-500 text-white', 'text-cyan-400')}
                                                 <button onClick={() => triggerSafePause(() => void handleApplyDenoise())}
                                                     disabled={denoiseBusy !== null || denoiseNeedsNoise}
                                                     className={`flex items-center gap-2 px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wider transition-colors border disabled:cursor-wait ${denoiseNeedsNoise ? 'opacity-50 !cursor-not-allowed bg-gray-900 text-gray-600 border-gray-800' : 'bg-gray-800 hover:bg-green-600 text-green-400 hover:text-white border-green-900/50 disabled:hover:bg-gray-800 disabled:hover:text-green-400'}`}
@@ -5648,6 +5671,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                     {isPreviewingLimiter ? <Pause size={12} /> : <Play size={12} />}
                                                     {isPreviewingLimiter ? "Stop" : "Preview"}
                                                 </button>
+                                                {hearOriginalButton('limiter', 'bg-red-500 text-white', 'text-red-400')}
                                                 <button onClick={handleApplyLimiter}
                                                     className="flex items-center gap-2 px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wider bg-gray-800 hover:bg-green-600 text-green-400 hover:text-white transition-colors border border-green-900/50"
                                                     onMouseEnter={() => setHelpText("Apply Limiter & Create Version")}
@@ -6824,6 +6848,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                             {isPreviewingEQ ? <RefreshCw size={12} className="animate-spin" /> : <Play size={12} fill="currentColor" />}
                                             PREVIEW
                                         </button>
+                                        {hearOriginalButton('eq', 'bg-purple-500 text-white', 'text-purple-400')}
                                         <button
                                             onClick={() => { handleApplyEQ(); setShowAdvancedEQModal(false); }}
                                             className="flex items-center gap-1.5 px-4 py-1.5 bg-green-600 hover:bg-green-500 text-white rounded-lg text-[10px] font-black uppercase tracking-wider transition-all shadow-lg shadow-green-900/20"
