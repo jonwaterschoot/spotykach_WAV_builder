@@ -20,12 +20,19 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 - [ ] Click-test Normalize staying open, on `feat/normalize-stays-open`:
   - [ ] After Normalize the tool is still open, the parts are gone, and a second Normalize (other parts or level) makes one more version.
   - [ ] Apply & Switch from Normalize opens the next tool. Save stopped on parts, then Apply Normalize: the open tool stays as it was.
+- [ ] Click-test the Limiter's Normalize, on `feat/limiter-normalize`:
+  - [ ] The Limiter opens with *Normalize -1 dB* on. Auto at threshold -24 dB: after Apply the peak is at -1 dB, and the wave no longer fills the view.
+  - [ ] Preview with Normalize on, then off: the preview follows it.
+  - [ ] Normalize on: Ceiling is dimmed, and its hint says why. Off: Ceiling works as before.
+  - [ ] Peak with Normalize: limited, then brought up to -1 dB. The version reads "Peak Limited (-6dB, normalized -1dB)".
+  - [ ] EQ ▸ Norm: the hint says "Normalize after the EQ".
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
 - [ ] Code health: one item per session, from the list below.
 
 ## Bugs
 
+- **Limiter Auto with Normalize off goes past its Ceiling.** The makeup gain is ceiling minus threshold, on top of the compressor node's own automatic makeup gain, and nothing holds the result under the ceiling. Found in the code, not measured. Decide: Auto always ends with a peak at the ceiling, or Normalize can't be turned off in Auto (`applyLimiter` in `audioProcessor.ts`).
 - **Auto-save's recovery copy never comes back with a project folder connected.** Returning to Studio or restoring a session reloads the project from the folder over it, so the setting's promise ("a closed tab or a crash doesn't lose the open project") doesn't hold. Decide: offer to recover when the browser copy is newer than the folder.
 - **Import to pool can't be confirmed in Simple view when a slot differs.** It asks to resolve the conflicts in Advanced, though the card's file goes to the pool and nothing is overwritten (`handleConfirm` in `ExportPreviewModal.tsx`).
 - **Renaming the open project breaks the link to its audio.** The rename copies the folder and deletes the old one, and the open project still reads from the old one: nothing plays, and Save reports missing files until the project is opened again. Seen in a browser test of `renameProject`, not on a real disk. Fix: read the audio from the new folder after the rename (`handleRenameProject` in `App.tsx`).
