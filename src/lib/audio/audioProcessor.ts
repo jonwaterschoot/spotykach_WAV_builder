@@ -1,4 +1,5 @@
-import { cutLayout } from './cuts';
+import { cutLayout, type Span } from './cuts';
+import { normalizeParts } from './normalizeParts';
 import { encodeWAV } from './wavEncoder';
 
 export class Processor {
@@ -140,6 +141,17 @@ export class Processor {
 
         source.start();
         return await offlineCtx.startRendering();
+    }
+
+    /** Each part's peak to `targetDb`, with the gain fading in and out over `fade` seconds inside it. See `normalizeParts`. */
+    normalizeParts(buffer: AudioBuffer, parts: readonly Span[], targetDb: number, fade: number): AudioBuffer {
+        const copy = new AudioBuffer({ length: buffer.length, numberOfChannels: buffer.numberOfChannels, sampleRate: buffer.sampleRate });
+        const channels = Array.from({ length: buffer.numberOfChannels }, (_, c) => {
+            copy.copyToChannel(buffer.getChannelData(c), c);
+            return copy.getChannelData(c);
+        });
+        normalizeParts(channels, parts, buffer.sampleRate, targetDb, fade);
+        return copy;
     }
 
     // Apply gain to a specific range with smoothing at boundaries
