@@ -808,6 +808,8 @@ const flatAutomation = (duration: number): AutomationPoint[] => [
 const SLICE_CUT_CROSSFADE = 0.002;
 /** Seconds the gain of a normalized part fades over. Enough to avoid a click. */
 const NORMALIZE_FADE = 0.02;
+/** dBFS the Limiter normalizes to after limiting, when its Normalize is on. */
+const LIMITER_NORMALIZE_DB = -1;
 /** What the view bar's Cues button does next. */
 const CUE_VIEWS: Record<CueView, { next: CueView; title: string }> = {
     full: { next: 'small', title: 'Cue points: lines. Click for small marks' },
@@ -1077,6 +1079,8 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     const [limiterCeiling, setLimiterCeiling] = useState(-0.3);
     const [limiterThreshold, setLimiterThreshold] = useState(-6);
     const [limiterMode, setLimiterMode] = useState<'compressor' | 'peak'>('compressor');
+    /** Normalize after limiting. Auto's makeup gain takes the peaks far past its ceiling. */
+    const [limiterNormalize, setLimiterNormalize] = useState(true);
     const [isPreviewingLimiter, setIsPreviewingLimiter] = useState(false);
 
     // Cutter State
@@ -2678,14 +2682,19 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     };
 
     // Limiter Handlers
+    /** The Limiter's mode, then its Normalize. The preview and the apply both go through here. */
+    const limitBuffer = async (buffer: AudioBuffer) => {
+        const limited = limiterMode === 'peak'
+            ? await audioProcessor.applyHardLimiter(buffer, limiterThreshold)
+            : await audioProcessor.applyLimiter(buffer, limiterCeiling, limiterThreshold);
+        return limiterNormalize ? audioProcessor.normalize(limited, LIMITER_NORMALIZE_DB) : limited;
+    };
+
     const handlePreviewLimiter = async () => {
         if (!originalBuffer || !wavesurfer.current) return;
         try {
             setIsProcessing(true);
-            const processed = limiterMode === 'peak'
-                ? await audioProcessor.applyHardLimiter(originalBuffer, limiterThreshold)
-                : await audioProcessor.applyLimiter(originalBuffer, limiterCeiling, limiterThreshold);
-
+            const processed = await limitBuffer(originalBuffer);
             const meta = { ...(metadata || {}), slicePoints, tempo: tempo || undefined, id: metadata?.id || slot.fileId || uuidv4() };
             const newBlob = await audioProcessor.toWav(processed, meta);
             triggerSafePause(async () => {
@@ -2712,22 +2721,21 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         if (!originalBuffer) return;
         setIsProcessing(true);
         try {
-            const processed = limiterMode === 'peak'
-                ? await audioProcessor.applyHardLimiter(originalBuffer, limiterThreshold)
-                : await audioProcessor.applyLimiter(originalBuffer, limiterCeiling, limiterThreshold);
-
+            const processed = await limitBuffer(originalBuffer);
+            const normalized = limiterNormalize ? `, normalized ${LIMITER_NORMALIZE_DB}dB` : '';
             const desc = limiterMode === 'peak'
-                ? `Peak Limited (${limiterThreshold}dB)`
-                : `Limited (T:${limiterThreshold}dB C:${limiterCeiling}dB)`;
+                ? `Peak Limited (${limiterThreshold}dB${normalized})`
+                : limiterNormalize ? `Limited (T:${limiterThreshold}dB${normalized})` : `Limited (T:${limiterThreshold}dB C:${limiterCeiling}dB)`;
+            const processing: ('limited' | 'normalized')[] = limiterNormalize ? ['limited', 'normalized'] : ['limited'];
 
-            const meta = { ...(metadata || {}), slicePoints, tempo: tempo || undefined, id: metadata?.id || slot.fileId || uuidv4(), processing: ['limited'] };
+            const meta = { ...(metadata || {}), slicePoints, tempo: tempo || undefined, id: metadata?.id || slot.fileId || uuidv4(), processing };
             const newBlob = encodeWAV(processed, meta);
-            onSave(newBlob, processed.duration, desc, true, ['limited']);
+            onSave(newBlob, processed.duration, desc, true, processing);
 
             setLimiterThreshold(-6); setLimiterCeiling(-0.3);
             setActiveTool(null);
             setIsPreviewingLimiter(false);
-            setHasNormalized(false);
+            setHasNormalized(limiterNormalize);
             showToast("Limiter Applied!", "success");
         } catch (e) {
             console.error(e);
@@ -3636,13 +3644,13 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             list.push({ tool: 'eq', detail: eqParts.join(', ') + (eqNormalize ? ', then normalize' : '') });
         }
 
-        if (limiterThreshold !== -6 || (limiterMode !== 'peak' && limiterCeiling !== -0.3)) {
-            list.push({
-                tool: 'limiter',
-                detail: limiterMode === 'peak'
-                    ? `Peak, threshold ${limiterThreshold} dB`
-                    : `Auto, threshold ${limiterThreshold} dB, ceiling ${limiterCeiling} dB`,
-            });
+        // With Normalize on, Auto's ceiling makes no difference: normalizing undoes its gain.
+        const ceilingCounts = limiterMode !== 'peak' && !limiterNormalize;
+        if (limiterThreshold !== -6 || (ceilingCounts && limiterCeiling !== -0.3)) {
+            const parts = [`${limiterMode === 'peak' ? 'Peak' : 'Auto'}, threshold ${limiterThreshold} dB`];
+            if (ceilingCounts) parts.push(`ceiling ${limiterCeiling} dB`);
+            if (limiterNormalize) parts.push(`then normalize to ${LIMITER_NORMALIZE_DB} dB`);
+            list.push({ tool: 'limiter', detail: parts.join(', ') });
         }
 
         const shifted = pitchRegions.filter(r => r.semitones !== 0);
@@ -5189,7 +5197,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                 <button
                                                     onClick={() => setLimiterMode('peak')}
                                                     className={`px-2 py-1 rounded text-[10px] font-bold uppercase transition-colors ${limiterMode === 'peak' ? 'bg-red-500 text-white' : 'text-gray-500 hover:bg-gray-800'}`}
-                                                    onMouseEnter={() => setHelpText("Peak Limiter: Cuts off any volume over the threshold. No makeup gain.")}
+                                                    onMouseEnter={() => setHelpText("Peak Limiter: Cuts off any volume over the threshold.")}
                                                     onMouseLeave={() => setHelpText("")}
                                                 >Peak</button>
                                             </div>
@@ -5210,20 +5218,32 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                 </div>
 
                                                 {limiterMode === 'compressor' && (
-                                                    <div className="flex flex-col gap-1 min-w-[7rem]">
+                                                    <div className={`flex flex-col gap-1 min-w-[7rem] ${limiterNormalize ? 'opacity-40' : ''}`}
+                                                        onMouseEnter={() => setHelpText(limiterNormalize ? "Normalize sets the level, so the ceiling has no effect. Turn Normalize off to use it" : "Limiter Output Ceiling (DBL-Click to Reset)")}
+                                                        onMouseLeave={() => setHelpText("")}
+                                                    >
                                                         <div className="flex justify-between items-center text-[10px] uppercase font-bold text-gray-500">
-                                                            <label>Ceiling</label>
+                                                            <label htmlFor="limiter-ceiling">Ceiling</label>
                                                             <span className="text-red-400">{limiterCeiling.toFixed(1)}dB</span>
                                                         </div>
-                                                        <input type="range" min="-3" max="0" step="0.1" value={limiterCeiling}
+                                                        <input id="limiter-ceiling" type="range" min="-3" max="0" step="0.1" value={limiterCeiling}
+                                                            disabled={limiterNormalize}
                                                             onChange={(e) => { setLimiterCeiling(Number(e.target.value)); handleDirtyChange(); }}
                                                             onDoubleClick={() => { setLimiterCeiling(-0.3); handleDirtyChange(); }}
-                                                            onMouseEnter={() => setHelpText("Limiter Output Ceiling (DBL-Click to Reset)")}
-                                                            onMouseLeave={() => setHelpText("")}
-                                                            className="w-24 h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-red-400"
+                                                            className="w-24 h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-red-400 disabled:cursor-not-allowed"
                                                         />
                                                     </div>
                                                 )}
+
+                                                <button
+                                                    onClick={() => setLimiterNormalize(!limiterNormalize)}
+                                                    aria-pressed={limiterNormalize}
+                                                    className={`flex items-center gap-1.5 px-2 py-1.5 rounded text-[10px] font-bold uppercase transition-colors ${limiterNormalize ? 'bg-red-500 text-white' : 'bg-gray-800 hover:bg-gray-700 text-red-400'}`}
+                                                    onMouseEnter={() => setHelpText(`After limiting, bring the peak to ${LIMITER_NORMALIZE_DB} dB`)}
+                                                    onMouseLeave={() => setHelpText("")}
+                                                >
+                                                    <Maximize2 size={12} /> Normalize {LIMITER_NORMALIZE_DB} dB
+                                                </button>
                                             </div>
 
                                             <div className="flex items-center gap-2 phone:flex-wrap">
