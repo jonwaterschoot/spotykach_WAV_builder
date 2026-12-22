@@ -17,7 +17,7 @@ export interface AudioVersion {
     description: string; // "Original", "Trimmed", "Faded", etc.
     blob: Blob | null; // Changed to allow null if file is missing/unreadable
     duration: number;
-    processing?: ('normalized' | 'trimmed' | 'looped' | 'eq' | 'limited' | 'cut' | 'sliced')[];
+    processing?: ('normalized' | 'trimmed' | 'looped' | 'eq' | 'limited' | 'cut' | 'sliced' | 'denoised')[];
     blobRef?: string; // Optional path reference used during load/save
     hash?: string; // SHA-256 content hash for duplicate detection
     /**

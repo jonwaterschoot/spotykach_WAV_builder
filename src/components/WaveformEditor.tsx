@@ -2,11 +2,13 @@ import type React from 'react';
 import { useEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react';
 import WaveSurfer from 'wavesurfer.js';
 import RegionsPlugin from 'wavesurfer.js/dist/plugins/regions.esm.js';
-import { Play, Pause, RotateCcw, Undo2, Redo2, Check, ZoomIn, ZoomOut, ArrowLeftRight, Scissors, Save, Repeat, BarChart2, Eye, Flag, Lock, Unlock, Magnet, Download, Copy, Trash2, X, XCircle, Activity, PlusCircle, Sliders, RefreshCw, Maximize2, Minimize2, Music, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Keyboard, Dices, Mic, History as HistoryIcon } from 'lucide-react';
+import { Play, Pause, RotateCcw, Undo2, Redo2, Check, ZoomIn, ZoomOut, ArrowLeftRight, Scissors, Save, Repeat, BarChart2, Eye, Flag, Lock, Unlock, Magnet, Download, Copy, Trash2, X, XCircle, Activity, PlusCircle, Sliders, RefreshCw, Maximize2, Minimize2, Music, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Keyboard, Dices, Mic, Sparkles, History as HistoryIcon } from 'lucide-react';
 import { Rnd } from 'react-rnd';
 import { audioProcessor } from '../lib/audio/audioProcessor';
 import { encodeWAV } from '../lib/audio/wavEncoder';
 import { cutLayout, cutSlicePoints, type Span } from '../lib/audio/cuts';
+import { DENOISE_AMOUNT, DENOISE_THRESHOLD, removedPart, type DenoiseMode, type DenoiseSettings } from '../lib/audio/denoise';
+import { denoiseBuffer } from '../lib/audio/denoiseClient';
 import { arrived, newHistory, newTrail, stepsBack, stepsForward, type Step } from '../utils/history';
 import { changedEdit, describeEdit, editsInFile, EDIT_TOOL, isEditStep, NONE, type ToolEditKey, type ToolEdits } from '../utils/toolEdits';
 import { useUndoable } from '../utils/useUndoable';
@@ -777,6 +779,7 @@ const TOOL_LABELS: Record<string, string> = {
     loop: 'Loop',
     eq: 'EQ',
     pitch: 'Pitch',
+    denoise: 'Denoise',
     limiter: 'Limiter',
     normalize: 'Normalize',
     cutter: 'Cutter',
@@ -810,6 +813,19 @@ const SLICE_CUT_CROSSFADE = 0.002;
 const NORMALIZE_FADE = 0.02;
 /** dBFS the Limiter normalizes to after limiting, when its Normalize is on. */
 const LIMITER_NORMALIZE_DB = -1;
+/** Denoise as it opens. Until the first Apply, its dirty state is measured from here. */
+const DENOISE_START: DenoiseSettings = { mode: 'auto', amountDb: DENOISE_AMOUNT.start, thresholdDb: DENOISE_THRESHOLD.start };
+/** Two Denoise settings with the same key give the same audio. The noise parts count in From noise only. */
+const denoiseKey = (s: DenoiseSettings) => JSON.stringify([s.mode, s.amountDb, s.thresholdDb,
+    s.mode === 'noise' ? [...(s.noise ?? [])].sort((a, b) => a.start - b.start).map(p => [p.start, p.end]) : []]);
+/** For the version's name and the Save prompt: "Auto, 12 dB, threshold 8 dB". */
+const denoiseSummary = (s: DenoiseSettings) => `Auto, ${s.amountDb} dB, threshold ${s.thresholdDb} dB`;
+/** An AudioBuffer of the given channels. */
+const bufferOf = (channels: readonly Float32Array[], sampleRate: number) => {
+    const buffer = new AudioBuffer({ length: channels[0].length, numberOfChannels: channels.length, sampleRate });
+    channels.forEach((data, c) => buffer.getChannelData(c).set(data));
+    return buffer;
+};
 /** What the view bar's Cues button does next. */
 const CUE_VIEWS: Record<CueView, { next: CueView; title: string }> = {
     full: { next: 'small', title: 'Cue points: lines. Click for small marks' },
@@ -841,7 +857,7 @@ interface WaveformEditorProps {
     versions: AudioVersion[];
     activeVersionId: string;
     onClose: () => void;
-    onSave: (blob: Blob, duration: number, description: string, isDirty: boolean, processing?: ('normalized' | 'trimmed' | 'looped' | 'eq' | 'limited' | 'cut' | 'sliced')[]) => void;
+    onSave: (blob: Blob, duration: number, description: string, isDirty: boolean, processing?: ('normalized' | 'trimmed' | 'looped' | 'eq' | 'limited' | 'cut' | 'sliced' | 'denoised')[]) => void;
     /** Absent without a project: there is no unused pool to copy into. */
     onSaveAsCopy?: (blob: Blob, duration: number, createdId: string) => void;
     onDeleteVersion?: (versionId: string) => void;
@@ -1083,6 +1099,35 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     const [limiterNormalize, setLimiterNormalize] = useState(true);
     const [isPreviewingLimiter, setIsPreviewingLimiter] = useState(false);
 
+    // Denoise State: plain state, like the Limiter's. Undo doesn't cover it.
+    const [denoiseMode, setDenoiseMode] = useState<DenoiseMode>(DENOISE_START.mode);
+    const [denoiseAmount, setDenoiseAmount] = useState(DENOISE_START.amountDb);
+    const [denoiseThreshold, setDenoiseThreshold] = useState(DENOISE_START.thresholdDb);
+    /** Preview plays what the gate takes out, instead of what it keeps. */
+    const [denoiseHearRemoved, setDenoiseHearRemoved] = useState(false);
+    /** The key of the settings the preview on the wave was made with. Null: no Denoise preview. */
+    const [denoisePreviewKey, setDenoisePreviewKey] = useState<string | null>(null);
+    /** The button waiting for the worker. */
+    const [denoiseBusy, setDenoiseBusy] = useState<'preview' | 'apply' | null>(null);
+    /**
+     * The settings of the last Apply: the tool is dirty when it differs from them.
+     * The ref is for `resetToolState`, which runs right after an Apply, before the state
+     * has caught up. Null: nothing applied yet, so dirty means away from the defaults.
+     */
+    const [denoiseApplied, setDenoiseApplied] = useState<DenoiseSettings | null>(null);
+    const denoiseAppliedRef = useRef<DenoiseSettings | null>(null);
+    /** The last result, so Hear removed and Apply don't run the worker again for the same file and settings. */
+    const denoiseResultRef = useRef<{ key: string; source: AudioBuffer; channels: Float32Array[] } | null>(null);
+    const denoiseNow: DenoiseSettings = { mode: denoiseMode, amountDb: denoiseAmount, thresholdDb: denoiseThreshold };
+    const isPreviewingDenoise = denoisePreviewKey !== null;
+    /** Denoise's settings back to the last Apply, or to the defaults before one. */
+    const revertDenoise = () => {
+        const base = denoiseAppliedRef.current ?? DENOISE_START;
+        setDenoiseMode(base.mode);
+        setDenoiseAmount(base.amountDb);
+        setDenoiseThreshold(base.thresholdDb);
+    };
+
     // Cutter State
     /** Cutter: a click on a slice cuts it, instead of drawing cuts by hand. */
     const [pickSlices, setPickSlices] = useState(false);
@@ -1124,7 +1169,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     const triggeredSliceTimeout = useRef<NodeJS.Timeout | null>(null);
 
     // Active Tool (for toolbar UI — only one expanded at a time)
-    type ToolId = 'trim' | 'automation' | 'loop' | 'eq' | 'limiter' | 'normalize' | 'cutter' | 'slicer' | 'pitch' | 'stereo' | 'mangle' | null;
+    type ToolId = 'trim' | 'automation' | 'loop' | 'eq' | 'limiter' | 'normalize' | 'cutter' | 'slicer' | 'pitch' | 'denoise' | 'stereo' | 'mangle' | null;
     const [activeTool, setActiveTool] = useState<ToolId>(null);
     const [pendingTool, setPendingTool] = useState<ToolId | undefined>(undefined);
     const [isHistoryExpanded, setIsHistoryExpanded] = useState(() => !isPhoneWidth());
@@ -1154,6 +1199,10 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     const isPitchDirty = pitchRegions.some(r => r.semitones !== 0);
     const isCutterDirty = cutRegions.length > 0;
     const isNormalizeDirty = normalizeRegions.length > 0;
+    const denoiseBase = denoiseApplied ?? DENOISE_START;
+    const isDenoiseDirty = denoiseKey(denoiseNow) !== denoiseKey(denoiseBase);
+    /** The mode or a slider moved: the part of Denoise that undo doesn't cover. */
+    const isDenoiseSettingsDirty = denoiseMode !== denoiseBase.mode || denoiseAmount !== denoiseBase.amountDb || denoiseThreshold !== denoiseBase.thresholdDb;
     const isSlicerDirty = slicePoints.length !== (initialSlicePoints?.length || 0) || slicePoints.some((p, i) => Math.abs(p - (initialSlicePoints?.[i] || 0)) > 0.001) || tempo !== initialTempo;
 
     // Calculated Dirty State
@@ -1169,8 +1218,8 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     // Calculated Dirty State
     const isDirty = useMemo(() => {
         if (!originalBuffer) return false;
-        return isTrimDirty || isAutomationDirty || isEqDirty || isLimiterDirty || isPitchDirty || isCutterDirty || isNormalizeDirty || isSlicerDirty || isLoopDirty || isMangleDirty;
-    }, [isTrimDirty, isAutomationDirty, isEqDirty, isLimiterDirty, isPitchDirty, isCutterDirty, isNormalizeDirty, isSlicerDirty, isLoopDirty, isMangleDirty, originalBuffer]);
+        return isTrimDirty || isAutomationDirty || isEqDirty || isLimiterDirty || isPitchDirty || isCutterDirty || isNormalizeDirty || isDenoiseDirty || isSlicerDirty || isLoopDirty || isMangleDirty;
+    }, [isTrimDirty, isAutomationDirty, isEqDirty, isLimiterDirty, isPitchDirty, isCutterDirty, isNormalizeDirty, isDenoiseDirty, isSlicerDirty, isLoopDirty, isMangleDirty, originalBuffer]);
 
     // Report Dirty State to Parent — use a ref so that the effect only fires when isDirty changes,
     // regardless of whether the parent provides a new function reference on each render.
@@ -1194,6 +1243,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         else if (activeTool === 'pitch') currentToolIsDirty = isPitchDirty;
         else if (activeTool === 'cutter') currentToolIsDirty = isCutterDirty;
         else if (activeTool === 'normalize') currentToolIsDirty = isNormalizeDirty;
+        else if (activeTool === 'denoise') currentToolIsDirty = isDenoiseDirty;
         else if (activeTool === 'slicer') currentToolIsDirty = isSlicerDirty;
         else if (activeTool === 'loop') currentToolIsDirty = isLoopDirty;
         else if (activeTool === 'mangle') currentToolIsDirty = isMangleDirty;
@@ -1265,6 +1315,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         setIsPreviewing(false);
         setIsPreviewingEQ(false);
         setIsPreviewingLimiter(false);
+        setDenoisePreviewKey(null);
         setIsPreviewingCut(false);
         setIsPreviewingLoop(false);
         setPreviewPitchRegions([]);
@@ -1309,6 +1360,10 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             case 'normalize':
                 change('normalizeRegions', NONE);
                 break;
+            case 'denoise':
+                // Back to the last Apply, which is where an Apply has just left it.
+                revertDenoise();
+                break;
             case 'loop':
                 // The trim is inside the loop now, so the trim flag goes with it.
                 setLoopCrossfade(0.2);
@@ -1341,6 +1396,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         setLimiterCeiling(-0.3);
         setNormalizationLevel(-1); // Reset normalize tool state
         editTool('normalizeRegions', NONE);
+        revertDenoise();
         editTool('cutRegions', NONE);
         setLoopCrossfade(0.2);
         setLoopFitTo42(false);
@@ -1356,6 +1412,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         setIsPreviewing(false);
         setIsPreviewingEQ(false);
         setIsPreviewingLimiter(false);
+        setDenoisePreviewKey(null);
         setIsPreviewingCut(false);
         setIsPreviewingLoop(false);
         setMangleTake(null);
@@ -2744,6 +2801,126 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         }
     };
 
+    // Denoise Handlers
+    /**
+     * The file on screen with the noise turned down: from the worker, or from the last run
+     * when the file and the settings are the same. Null when it failed (a message says why)
+     * or another version was loaded meanwhile.
+     */
+    const runDenoise = async (busy: 'preview' | 'apply', settings: DenoiseSettings): Promise<Float32Array[] | null> => {
+        const source = originalBuffer;
+        if (!source) return null;
+        const key = denoiseKey(settings);
+        const last = denoiseResultRef.current;
+        if (last && last.key === key && last.source === source) return last.channels;
+        setDenoiseBusy(busy);
+        setIsProcessing(true);
+        try {
+            const channels = await denoiseBuffer(source, settings);
+            if (originalBufferRef.current !== source) return null;
+            denoiseResultRef.current = { key, source, channels };
+            return channels;
+        } catch (e) {
+            console.error(e);
+            showToast(e instanceof Error ? e.message : 'Denoise stopped. Try again.', "error");
+            return null;
+        } finally {
+            setDenoiseBusy(null);
+            setIsProcessing(false);
+        }
+    };
+
+    /** Loads a Denoise preview and plays it. A preview that replaces another plays on from the same place. */
+    const showDenoisePreview = (source: AudioBuffer, kept: Float32Array[], removed: boolean, key: string) => {
+        const channels = removed
+            ? removedPart(Array.from({ length: source.numberOfChannels }, (_, c) => source.getChannelData(c)), kept)
+            : kept;
+        const meta = { ...(metadata || {}), slicePoints, tempo: tempo || undefined, id: metadata?.id || slot.fileId || uuidv4() };
+        const blob = encodeWAV(bufferOf(channels, source.sampleRate), meta);
+        const from = isPreviewingDenoise ? wavesurfer.current?.getCurrentTime() ?? 0 : 0;
+        triggerSafePause(async () => {
+            if (!wavesurfer.current) return;
+            await loadPreviewBlob(blob);
+            if (from > 0) wavesurfer.current.setTime(from);
+            wavesurfer.current.play();
+        });
+        if (previewingVersionId) {
+            previewAudio.pause();
+            setPreviewingVersionId(null);
+        }
+        setDenoisePreviewKey(key);
+    };
+
+    /** Back to the file itself, after a Denoise preview. */
+    const stopDenoisePreview = () => {
+        setDenoisePreviewKey(null);
+        triggerSafePause(async () => {
+            if (!currentBlob) return;
+            setIsPlaying(false);
+            await loadSourceBlob(currentBlob);
+        });
+    };
+
+    /** Preview, or Stop while the preview on the wave has the settings on screen. */
+    const handlePreviewDenoise = async () => {
+        if (!originalBuffer || !wavesurfer.current) return;
+        const key = denoiseKey(denoiseNow);
+        if (denoisePreviewKey === key) {
+            stopDenoisePreview();
+            return;
+        }
+        const source = originalBuffer;
+        const kept = await runDenoise('preview', denoiseNow);
+        if (!kept || activeToolRef.current !== 'denoise') return;
+        showDenoisePreview(source, kept, denoiseHearRemoved, key);
+    };
+
+    /** Hear removed on or off. During a preview it switches what plays, from the same place. */
+    const toggleDenoiseHearRemoved = async () => {
+        const removed = !denoiseHearRemoved;
+        setDenoiseHearRemoved(removed);
+        if (!isPreviewingDenoise || !originalBuffer) return;
+        const source = originalBuffer;
+        const kept = await runDenoise('preview', denoiseNow);
+        if (!kept || activeToolRef.current !== 'denoise') return;
+        showDenoisePreview(source, kept, removed, denoiseKey(denoiseNow));
+    };
+
+    /**
+     * The whole file, denoised, as a new version. The tool stays open with its settings,
+     * for a second pass on the new version. Returns when the version is saved, so
+     * "Apply & Switch" opens the next tool after it. The transport must be stopped first.
+     */
+    const handleApplyDenoise = async () => {
+        const source = originalBuffer;
+        if (!source) return;
+        const settings = denoiseNow;
+        const kept = await runDenoise('apply', settings);
+        if (!kept) return;
+        try {
+            const processing: ['denoised'] = ['denoised'];
+            const meta = { ...(metadata || {}), slicePoints, tempo: tempo || undefined, id: metadata?.id || slot.fileId || uuidv4(), processing };
+            const buffer = bufferOf(kept, source.sampleRate);
+            onSave(encodeWAV(buffer, meta), buffer.duration, `Denoised (${denoiseSummary(settings)})`, true, processing);
+            denoiseAppliedRef.current = settings;
+            setDenoiseApplied(settings);
+            setDenoisePreviewKey(null);
+            showToast(`Denoised (${denoiseSummary(settings)})`, "success");
+        } catch (e) {
+            console.error(e);
+            showToast("Denoise couldn't save the version. Try again.", "error");
+        }
+    };
+
+    /** Reset Tool: the defaults, and the last Apply forgotten, so the tool is clean again. */
+    const handleResetDenoise = () => {
+        denoiseAppliedRef.current = null;
+        setDenoiseApplied(null);
+        revertDenoise();
+        if (isPreviewingDenoise) stopDenoisePreview();
+    };
+    const canResetDenoise = denoiseKey(denoiseNow) !== denoiseKey(DENOISE_START) || denoiseApplied !== null;
+
     /** A take from the Mangler tool: it replaces whatever plays in the waveform until applied or discarded. */
     const handleMangleTake = (blob: Blob, duration: number, description: string, cues: number[]) => {
         setMangleTake({ blob, duration, description, cues });
@@ -3605,6 +3782,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             case 'pitch': await handleApplyPitch(); break;
             case 'cutter': await handleApplyCut(); break;
             case 'normalize': await handleApplyNormalization(normalizationLevel); break;
+            case 'denoise': await handleApplyDenoise(); break;
             case 'slicer': await handleApplySlicer(); break;
             case 'loop': await handleApplyLoop(); break;
             // Without its own case a take fell through to handleSave and the file
@@ -3668,6 +3846,8 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                 detail: `${normalizeRegions.length} part${normalizeRegions.length === 1 ? '' : 's'} to ${normalizationLevel} dB, ${Math.round(normalizeFade * 1000)} ms fade`,
             });
         }
+
+        if (isDenoiseDirty) list.push({ tool: 'denoise', detail: denoiseSummary(denoiseNow) });
 
         if (activeTool === 'loop' && originalBuffer) {
             const home = defaultSelection(originalBuffer.duration);
@@ -3757,7 +3937,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         : { label: edit ? describeEdit(edit.before, edit.after) : '' };
 
     /** A tool with unsaved settings undo doesn't cover. A step past them would seem to do nothing, or drop them. */
-    const uncoveredTool = (): ToolId => isEqDirty ? 'eq' : isLimiterDirty ? 'limiter'
+    const uncoveredTool = (): ToolId => isEqDirty ? 'eq' : isLimiterDirty ? 'limiter' : isDenoiseSettingsDirty ? 'denoise'
         : listUnappliedTools().some(({ tool }) => tool === 'loop') ? 'loop' : isTrimDirty ? 'trim' : null;
 
     /** That many steps back (negative) or on: one by a key or a button, more from the list of actions. */
@@ -4518,6 +4698,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                     { id: 'limiter', group: 'Level', label: 'Limiter', icon: <Sliders size={13} />, description: 'Tame the peaks', textColor: 'text-red-400', activeColor: 'bg-red-500', hasContent: isLimiterDirty },
                                     { id: 'eq', group: 'Tone', label: 'EQ', icon: <BarChart2 size={13} />, description: 'Low, mid and high', textColor: 'text-purple-400', activeColor: 'bg-purple-500', hasContent: isEqDirty },
                                     { id: 'pitch', group: 'Tone', label: 'Pitch', icon: <Music size={13} />, description: 'Shift parts by semitones', textColor: 'text-synthux-blue', activeColor: 'bg-synthux-blue', hasContent: isPitchDirty },
+                                    { id: 'denoise', group: 'Tone', label: 'Denoise', icon: <Sparkles size={13} />, description: 'Turn down hiss, hum and other steady noise', textColor: 'text-cyan-400', activeColor: 'bg-cyan-500', hasContent: isDenoiseDirty },
                                     ...(noMangler ? [] : [{ id: 'mangle' as const, group: 'FX', label: 'Mangler', icon: <Dices size={13} />, description: 'A new take from random snippets of this file', textColor: 'text-synthux-red', activeColor: 'bg-synthux-red', hasContent: isMangleDirty }]),
                                 ]}
                             />
@@ -5177,6 +5358,83 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                     disabled={!isEqDirty}
                                                     className={`flex items-center gap-2 px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wider transition-colors ${!isEqDirty ? 'opacity-50 cursor-not-allowed bg-gray-900 text-gray-600 border border-gray-800' : 'bg-gray-800 hover:bg-red-900/50 text-red-400 border border-transparent hover:border-red-900/30'}`}
                                                     onMouseEnter={() => setHelpText("Reset EQ Settings")}
+                                                    onMouseLeave={() => setHelpText("")}
+                                                ><RotateCcw size={12} /> Reset Tool</button>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* Denoise Panel */}
+                                    {activeTool === 'denoise' && (
+                                        <div className="flex flex-wrap items-center gap-3">
+                                            <div className="flex items-center gap-4 phone:flex-wrap phone:gap-2 bg-black/40 p-1.5 rounded-lg border border-gray-800">
+                                                <div className="flex flex-col gap-1 min-w-[7rem]"
+                                                    onMouseEnter={() => setHelpText("How far the noise is turned down (DBL-Click to Reset)")}
+                                                    onMouseLeave={() => setHelpText("")}
+                                                >
+                                                    <div className="flex justify-between items-center text-[10px] uppercase font-bold text-gray-500">
+                                                        <label htmlFor="denoise-amount">Amount</label>
+                                                        <span className="text-cyan-400">{denoiseAmount} dB</span>
+                                                    </div>
+                                                    <input id="denoise-amount" type="range" min={DENOISE_AMOUNT.min} max={DENOISE_AMOUNT.max} step="1" value={denoiseAmount}
+                                                        onChange={(e) => setDenoiseAmount(Number(e.target.value))}
+                                                        onDoubleClick={() => setDenoiseAmount(DENOISE_AMOUNT.start)}
+                                                        className="w-24 h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-cyan-400"
+                                                    />
+                                                </div>
+                                                <div className="flex flex-col gap-1 min-w-[7rem]"
+                                                    onMouseEnter={() => setHelpText("How far over the noise a sound must be to stay. Higher takes more out (DBL-Click to Reset)")}
+                                                    onMouseLeave={() => setHelpText("")}
+                                                >
+                                                    <div className="flex justify-between items-center text-[10px] uppercase font-bold text-gray-500">
+                                                        <label htmlFor="denoise-threshold">Threshold</label>
+                                                        <span className="text-cyan-400">{denoiseThreshold} dB</span>
+                                                    </div>
+                                                    <input id="denoise-threshold" type="range" min={DENOISE_THRESHOLD.min} max={DENOISE_THRESHOLD.max} step="0.5" value={denoiseThreshold}
+                                                        onChange={(e) => setDenoiseThreshold(Number(e.target.value))}
+                                                        onDoubleClick={() => setDenoiseThreshold(DENOISE_THRESHOLD.start)}
+                                                        className="w-24 h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-cyan-400"
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            <div className="flex items-center gap-2 phone:flex-wrap">
+                                                {(() => {
+                                                    const stops = denoisePreviewKey === denoiseKey(denoiseNow);
+                                                    return (
+                                                        <button onClick={() => void handlePreviewDenoise()}
+                                                            disabled={denoiseBusy !== null}
+                                                            className={`flex items-center gap-2 px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wider transition-colors disabled:cursor-wait ${stops ? 'bg-cyan-500 text-white hover:bg-gray-800' : 'bg-gray-800 hover:bg-cyan-500 text-white'}`}
+                                                            onMouseEnter={() => setHelpText(stops ? "Stop Preview" : isPreviewingDenoise ? "Hear Denoise with the new settings" : "Hear Denoise Effect")}
+                                                            onMouseLeave={() => setHelpText("")}
+                                                        >
+                                                            {denoiseBusy === 'preview' ? <RefreshCw size={12} className="animate-spin" /> : stops ? <Pause size={12} /> : <Play size={12} />}
+                                                            {denoiseBusy === 'preview' ? "Working" : stops ? "Stop" : "Preview"}
+                                                        </button>
+                                                    );
+                                                })()}
+                                                <button onClick={() => void toggleDenoiseHearRemoved()}
+                                                    disabled={denoiseBusy !== null}
+                                                    aria-pressed={denoiseHearRemoved}
+                                                    className={`flex items-center gap-1.5 px-2 py-1.5 rounded text-[10px] font-bold uppercase transition-colors disabled:cursor-wait ${denoiseHearRemoved ? 'bg-cyan-500 text-white' : 'bg-gray-800 hover:bg-gray-700 text-cyan-400'}`}
+                                                    onMouseEnter={() => setHelpText("Preview plays what Denoise takes out. Music in it: lower Threshold or Amount")}
+                                                    onMouseLeave={() => setHelpText("")}
+                                                >
+                                                    <Eye size={12} /> Hear removed
+                                                </button>
+                                                <button onClick={() => triggerSafePause(() => void handleApplyDenoise())}
+                                                    disabled={denoiseBusy !== null}
+                                                    className="flex items-center gap-2 px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wider bg-gray-800 hover:bg-green-600 text-green-400 hover:text-white transition-colors border border-green-900/50 disabled:cursor-wait disabled:hover:bg-gray-800 disabled:hover:text-green-400"
+                                                    onMouseEnter={() => setHelpText("Denoise the whole file & Create Version")}
+                                                    onMouseLeave={() => setHelpText("")}
+                                                >
+                                                    {denoiseBusy === 'apply' ? <RefreshCw size={12} className="animate-spin" /> : <Check size={12} />}
+                                                    {denoiseBusy === 'apply' ? "Working" : "Apply"}
+                                                </button>
+                                                <button onClick={handleResetDenoise}
+                                                    disabled={!canResetDenoise || denoiseBusy !== null}
+                                                    className={`flex items-center gap-2 px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wider transition-colors ${!canResetDenoise ? 'opacity-50 cursor-not-allowed bg-gray-900 text-gray-600 border border-gray-800' : 'bg-gray-800 hover:bg-red-900/50 text-red-400 border border-transparent hover:border-red-900/30'}`}
+                                                    onMouseEnter={() => setHelpText(`Reset Denoise to ${DENOISE_START.amountDb} dB and threshold ${DENOISE_START.thresholdDb} dB`)}
                                                     onMouseLeave={() => setHelpText("")}
                                                 ><RotateCcw size={12} /> Reset Tool</button>
                                             </div>

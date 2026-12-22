@@ -2644,7 +2644,7 @@ function App({ onExitToHub }: AppProps) {
     });
   };
   // Save File Version Handler (Bakes changes into existing file record)
-  const handleSaveFile = (newBlob: Blob, duration: number, description?: string, isDirty: boolean = true, processing: ('normalized' | 'trimmed' | 'looped' | 'eq' | 'limited' | 'cut' | 'sliced')[] = []) => {
+  const handleSaveFile = (newBlob: Blob, duration: number, description?: string, isDirty: boolean = true, processing: ('normalized' | 'trimmed' | 'looped' | 'eq' | 'limited' | 'cut' | 'sliced' | 'denoised')[] = []) => {
     if (!activeFileId) return;
 
     if (!isDirty) {
@@ -2679,7 +2679,7 @@ function App({ onExitToHub }: AppProps) {
   };
 
   // Save as Unique Handler (Creates a new file record and assigns it to the slot)
-  const handleSaveUnique = (newBlob: Blob, duration: number, processing: ('normalized' | 'trimmed' | 'looped' | 'eq' | 'limited' | 'cut' | 'sliced')[] = [], createdId: string) => {
+  const handleSaveUnique = (newBlob: Blob, duration: number, processing: ('normalized' | 'trimmed' | 'looped' | 'eq' | 'limited' | 'cut' | 'sliced' | 'denoised')[] = [], createdId: string) => {
     if (!activeSlotId || !activeFile) return;
 
     // 1. Generate IDs
