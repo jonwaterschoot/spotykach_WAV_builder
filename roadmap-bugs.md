@@ -11,58 +11,11 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 - [ ] The damaged SD card from the device tests: not reproduced. → [device-test-plan.md](docs/usbuploader/device-test-plan.md)
 
 **Other**
-- [ ] Click-test, in 4.8.0:
-  - [ ] Editor ▸ History ▸ Versions ▸ Clean up: the dialog links to Clean Up Project, which closes the editor. With unsaved edits the link is off and says why.
-  - [ ] `config.txt` window: the card and USB buttons are one row each, with Done on the right.
-  - [ ] Studio at 820 px wide with USB on: the Settings button is on screen. Notes shows only its icon below 1024 px.
-  - [ ] Editor on a phone: Undo and Redo are at the end of the zoom row.
+- [x] Click-test, in 4.8.0: done.
 - [x] Normalize on parts, on `feat/normalize-parts`: click-tested. The changelog entry comes with the release.
-- [ ] Click-test Normalize staying open, on `feat/normalize-stays-open`:
-  - [ ] After Normalize the tool is still open, the parts are gone, and a second Normalize (other parts or level) makes one more version.
-  - [ ] Apply & Switch from Normalize opens the next tool. Save stopped on parts, then Apply Normalize: the open tool stays as it was.
-- [ ] Click-test the Limiter's Normalize, on `feat/limiter-normalize`:
-  - [ ] The Limiter opens with *Normalize -1 dB* on. Auto at threshold -24 dB: after Apply the peak is at -1 dB, and the wave no longer fills the view.
-  - [ ] Preview with Normalize on, then off: the preview follows it.
-  - [ ] Normalize on: Ceiling is dimmed, and its hint says why. Off: Ceiling works as before.
-  - [ ] Peak with Normalize: limited, then brought up to -1 dB. The version reads "Peak Limited (-6dB, normalized -1dB)".
-  - [ ] EQ ▸ Norm: the hint says "Normalize after the EQ".
-- [ ] Denoise in the editor: a spectral gate with Auto and From noise, in three steps. → [denoise-plan.md](docs/denoise-plan.md)
-  - [ ] Step 1, the engine, done on `feat/denoise-engine`: `npm run check:denoise` passes. No UI yet, so it is click-tested with step 2.
-  - [ ] Click-test step 2, the tool with Auto, on `feat/denoise-tool`:
-    - [ ] A hissy recording (an Internet Archive or Citizen DJ sample): with Auto at the defaults the hiss is clearly lower, and the hits keep their attack.
-    - [ ] Hear removed plays only hiss. With Threshold up, some music comes into it.
-    - [ ] Amount 0: Preview sounds like the original.
-    - [ ] A pad held through the whole file: Auto turns it down too (a known limit).
-    - [ ] 42 s of stereo: Preview is ready within about 2 s, and the editor doesn't freeze meanwhile.
-    - [ ] Apply: the version's name, the slice markers in place, and undo back to before it.
-    - [ ] After Apply: Denoise is still open with the same settings, and a second Apply makes a second version from the first.
-    - [ ] Save right after Apply goes through. Change a setting, then Save: it stops on Denoise.
-    - [ ] Apply & Switch from Denoise opens the other tool and keeps it open.
-    - [ ] The defaults on three or four real samples: note any sample where 12 dB or 8 dB is clearly wrong.
-    - [ ] Any tool: Preview pressed during playback plays the preview, and doesn't only stop.
-  - [ ] Click-test step 3, From noise, on `feat/denoise-noise-parts`:
-    - [ ] Mark 0.5 s of hiss only on the pad file: the pad keeps its level, and the hiss goes down.
-    - [ ] Two noise parts count together, and "2 parts, 1.4 s" shows.
-    - [ ] Under 0.25 s marked: Preview and Apply are off, and the hint says how much is needed.
-    - [ ] Ctrl+Z takes back a noise part, and History names it.
-    - [ ] After Apply the noise parts are still there, and a second Apply turns down what noise is left.
-    - [ ] From noise Apply, then a Trim or a Cut: the noise parts are gone, and Denoise is clean. Ctrl+Z back brings them back.
-    - [ ] Before any Apply: switch to From noise, mark a part, and Ctrl+Z takes it back.
-  - [ ] Click-test step 4, Hear original, on `feat/denoise-ab`:
-    - [ ] Preview, then Hear original on and off while it plays: no gap, no jump, and the hiss comes and goes.
-    - [ ] A click on the wave with Hear original on: it plays on from there, still the file.
-    - [ ] Pause, then Play: Hear original stays as it was.
-    - [ ] Hear removed, then Hear original: from what is taken out to the file.
-    - [ ] Stop: Hear original is off, and Play plays the file as before.
-  - [ ] Click-test step 5, Hear original in EQ, the Limiter and Normalize, on `feat/hear-original-tools`:
-    - [ ] EQ with a band moved: Preview, then Hear original on and off. No gap, and the EQ comes and goes.
-    - [ ] The Advanced EQ window: its Hear original does the same.
-    - [ ] Limiter: Preview, Hear original, then Stop. The preview stops, and Play plays the file.
-    - [ ] Normalize: Preview and Hear original. A new level: Preview plays it, from the same place.
-    - [ ] Normalize with a part: Preview, and only the part is louder.
-    - [ ] A Limiter preview at its defaults, then Denoise: Denoise's Hear original is off.
-  - [ ] Click-test step 6, Hear original in Automation, on `feat/hear-original-automation`:
-    - [ ] Automation with a point moved: Preview, then Hear original on and off. No gap, and the envelope comes and goes.
+- [x] Normalize staying open, on `feat/normalize-stays-open`: click-tested. The changelog entry comes with the release.
+- [x] The Limiter's Normalize, on `feat/limiter-normalize`: click-tested. The changelog entry comes with the release.
+- [x] Denoise in the editor, with Auto, From noise and Hear removed, and Hear original in Denoise, Automation, EQ, the Limiter and Normalize: click-tested, steps 1 to 6. The changelog entry comes with the release. → [denoise-plan.md](docs/denoise-plan.md)
 - [ ] EQ on parts, and Loop over the parts: a plan with four open questions. → [eq-parts-plan.md](docs/eq-parts-plan.md)
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
