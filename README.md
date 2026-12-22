@@ -48,11 +48,12 @@ The app opens on a hub, grouped by what you came to do:
     -   **Loop**: Seamless loops, sample-accurate in playback. *Free* takes any selection and folds a crossfade over the seam. *BPM Sync* makes the loop a whole number of bars at a BPM (read from the file's name or tag, or detected), with an optional fade into the downbeat and slice markers per bar or beat.
     -   **EQ**: 3-band, or 10-band equalizer for tonal shaping of the audio.
     -   **Pitch**: Pitch-shift the sample or multiple parts of the sample.
+    -   **Denoise**: Turn down steady noise, such as hiss, hum or room tone, and leave the music. *Auto* finds the noise in the quietest moments of each frequency. *Hear removed* plays what it takes out. A note held through the whole file looks like noise to Auto. The tool stays open after Apply, for a second pass.
     -   **Limiter**: Ceiling limiter to prevent clipping and control peak output level. *Normalize -1 dB*, on to start, brings the peak to -1 dB after limiting.
     -   **Normalize**: Bring the file's peak to a level. Or mark parts on the wave, or *Pick slices*: each part's peak goes to the same level, and the gain fades in and out inside the part so the edges don't click.
     -   **Cutter**: Cut out unwanted sections and merge remaining pieces with a crossfade. In a sliced file, *Pick slices* cuts whole slices with a click.
     -   **Slicer / Cue**: Up to 255 slices with keyboard/MIDI auditioning. *Cut slice* takes a slice's audio out of the file. They reach the card as cue points, which the Spotykach's slice mode plays.
-    -   **Undo and redo**: Ctrl+Z and Ctrl+Shift+Z step through markers, cuts, volume, pitch and normalize parts, then back through the saved versions. *History ▸ Actions* lists every step: click one to go straight to it. The settings of Trim/Fade, EQ, Limiter and Loop are not covered yet.
+    -   **Undo and redo**: Ctrl+Z and Ctrl+Shift+Z step through markers, cuts, volume, pitch and normalize parts, then back through the saved versions. *History ▸ Actions* lists every step: click one to go straight to it. The settings of Trim/Fade, EQ, Limiter, Denoise and Loop are not covered yet.
     -   **Clean up**: *History ▸ Versions ▸ Clean up* removes a file's versions in between and keeps the original and the current one, or only the current one.
     -   **Stereo**: split stereo files into two mono files with visual feedback of the two channels.
     -   **Mangler**: a new take from random snippets of the open file, with a cue point at each snippet.
