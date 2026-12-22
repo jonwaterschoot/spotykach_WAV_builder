@@ -16,7 +16,18 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 - [x] Normalize staying open, on `feat/normalize-stays-open`: click-tested. The changelog entry comes with the release.
 - [x] The Limiter's Normalize, on `feat/limiter-normalize`: click-tested. The changelog entry comes with the release.
 - [x] Denoise in the editor, with Auto, From noise and Hear removed, and Hear original in Denoise, Automation, EQ, the Limiter and Normalize: click-tested, steps 1 to 6. The changelog entry comes with the release. → [denoise-plan.md](docs/denoise-plan.md)
-- [ ] EQ on parts, and Loop over the parts. Step 1, the mix, is done on `feat/eq-parts-engine`, not click-tested: there is no UI yet, so it is click-tested with step 2. → [eq-parts-plan.md](docs/eq-parts-plan.md)
+- [ ] EQ on parts, and Loop over the parts. Steps 1 and 2 done on `feat/eq-parts-engine` and `feat/eq-parts`, not click-tested. → [eq-parts-plan.md](docs/eq-parts-plan.md)
+  - [ ] Click-test step 2, EQ on parts, on `feat/eq-parts`:
+    - [ ] Two parts on a hissy loop, High at −12 dB: Preview, and only the parts lose their top. Hear original switches it.
+    - [ ] A band at +12 dB: the edges of the parts don't click.
+    - [ ] *Pick slices*: a click adds a whole slice as a part, again takes it out.
+    - [ ] Ctrl+Z takes back a part, and History names it. With a band moved, undo stops as before.
+    - [ ] Apply: "EQ (…) on 2 parts", EQ closes, the parts are gone, and Ctrl+Z goes back to before it.
+    - [ ] Parts with all bands at 0: Apply is off, and the 10-band window's Apply says "No EQ changes to apply".
+    - [ ] The 10-band window with parts: Preview, Hear original, and Apply on the parts only.
+    - [ ] Parts with all bands at 0, then another tool: no question, and the parts are there when EQ opens again.
+    - [ ] Reset Tool clears the parts, and Ctrl+Z brings them back.
+    - [ ] A click on the wave in EQ selects a part and no longer seeks, as in Normalize. The ruler seeks. OK?
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
 - [ ] Code health: one item per session, from the list below.

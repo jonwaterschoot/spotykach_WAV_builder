@@ -75,17 +75,26 @@ One branch each, stacked on the one before. Each step adds its click-test list t
    - The click check uses a 200 Hz sine under a +12 dB low shelf, not white noise under a high shelf. In white noise each sample steps as far as a click would, so a click doesn't show. A sine is smooth, and the same part with no fade shows that the check does see a click.
    - Two more checks: with a processed copy shorter than the file, a part is mixed only as far as the copy goes, and with no parts the file stays as it was.
 2. **EQ on parts** (`feat/eq-parts`)
-   - [ ] The `eq` look in `CutterOverlay`, and `eqRegions` in `ToolEdits` with its names in History.
-   - [ ] The panel row, *Pick slices*, Preview and Hear original with parts, Apply's name, and unsaved work.
-   - [ ] The README's EQ line.
+   - [x] The `eq` look in `CutterOverlay`, and `eqRegions` in `ToolEdits` with its names in History.
+   - [x] The panel row, *Pick slices*, Preview and Hear original with parts, Apply's name, and unsaved work.
+   - [x] The README's EQ line.
    - Click-test:
      - Two parts on a hissy loop, High at −12 dB: Preview, and only the parts lose their top. Hear original switches it.
      - A band at +12 dB: the edges of the parts don't click.
      - *Pick slices*: a click adds a whole slice as a part.
-     - Ctrl+Z takes back a part, and History names it.
+     - Ctrl+Z takes back a part, and History names it. With a band moved, undo stops as before.
      - Apply: "EQ (…) on 2 parts", the parts gone, and undo back to before it.
-     - Parts with all bands at 0: Apply says there is nothing to apply.
+     - Parts with all bands at 0: Apply is off, and the 10-band window's Apply says "No EQ changes to apply".
      - The 10-band window with parts.
+     - Parts with all bands at 0, then another tool: no question, and the parts are there when EQ opens again.
+     - Reset Tool clears the parts, and Ctrl+Z brings them back.
+
+   **Done on `feat/eq-parts`** (`94a00ae`, `18827f9`), stacked on step 1's branch. Not click-tested. `check:undo` passes with four new names, `tsc -b` is clean, lint is unchanged, and `vite build` passes. Checked in headless Chrome on 8 s of steady noise at −30 dBFS: the hint, Whole file, two double-clicks for 2 parts, Ctrl+Z and History's "Add EQ part at 5.75 s", Ctrl+Y, Normalize and back with the parts kept, Ctrl+Z stopped once the bands moved, Preview with Hear original on, Apply's version name, EQ closed and the parts gone, Ctrl+Z back to them, the 10-band window's Apply, and Reset Tool. All three bands at −12 dB on two parts of 0.5 s: −30.0 to −40.0 dBFS in the parts, −30.0 to −30.0 outside, and before the first part every sample was the file's (124,800 of 124,800). The denoise plan's A/B checks for EQ and Normalize and its noise parts checks pass again. Where it went past or short of the step:
+   - With all bands at 0, parts alone don't stop a switch to another tool. Apply would have nothing to do, and Apply & Switch would have cleared the parts. They stay for when EQ opens again, and EQ's dot stays lit.
+   - Reset Tool clears the parts too, a step undo takes back. *Clear parts* clears only them.
+   - The version name has no fade, as the plan wrote it. The commit button's list has it: "on 2 parts, 20 ms fade".
+   - A click on the wave in EQ now selects or deselects a part, as in Normalize, and no longer seeks. The ruler above the wave seeks. Step 3's clicks on the wave need the overlay to seek, since it is on top.
+   - *Pick slices* was not checked in the browser: the test file has no slices. It is Normalize's code, and it is on the click-test list.
 3. **Loop over the parts** (`feat/loop-parts`)
    - [ ] `LoopPlayer`: a list of spans, and two takes with Hear original's crossfade.
    - [ ] The editor: in Normalize and EQ, Loop gives the looper the parts, and during a preview the preview and the file as its two takes. Clicks on the wave as above.
