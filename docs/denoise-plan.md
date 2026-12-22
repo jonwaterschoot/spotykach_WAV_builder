@@ -126,11 +126,11 @@ One branch each, stacked on the one before. Step 1 starts from the top of the cu
    - Two errors: "Denoise works on mono and stereo files." for three channels or more, and "No noise to learn from. Mark a part where the noise plays, not silence." when the marked parts are silent.
 
 2. **The tool with Auto** (`feat/denoise-tool`)
-   - [ ] The menu entry and the panel as above, with Auto only: From noise is hidden until step 3.
-   - [ ] Preview, Hear removed and Apply through the worker. The buttons show busy while it works.
-   - [ ] Apply keeps the tool open and can be awaited. Dirty is measured from the last Apply.
-   - [ ] Dirty, the Save stop, Apply & Switch, Reset Tool and Discard.
-   - [ ] The `denoised` tag. The README's tool list.
+   - [x] The menu entry and the panel as above, with Auto only: From noise is hidden until step 3.
+   - [x] Preview, Hear removed and Apply through the worker. The buttons show busy while it works.
+   - [x] Apply keeps the tool open and can be awaited. Dirty is measured from the last Apply.
+   - [x] Dirty, the Save stop, Apply & Switch, Reset Tool and Discard.
+   - [x] The `denoised` tag. The README's tool list.
    - Click-test:
      - A hissy recording (an Internet Archive or Citizen DJ sample): with Auto at the defaults the hiss is clearly lower, and the hits keep their attack.
      - Hear removed plays only hiss. With Threshold up, some music comes into it.
@@ -142,6 +142,13 @@ One branch each, stacked on the one before. Step 1 starts from the top of the cu
      - Save right after Apply goes through. Change a setting, then Save: it stops on Denoise.
      - Apply & Switch from Denoise opens the other tool and keeps it open.
      - The defaults on three or four real samples: note any sample where 12 dB or 8 dB is clearly wrong.
+
+   **Done on `feat/denoise-tool`** (`709b254`, `9d70b07`, `639bf23`), stacked on step 1's branch. Not click-tested. Checked in headless Chrome on synthetic hiss with hits and a chord: the menu, the defaults, Preview, Hear removed before and during a preview, a second Apply, the Save stop and its Discard, Apply & Switch to EQ, Ctrl+Z back past an Apply, and Reset Tool. On 42 s of stereo, Preview was ready in 0.95 s and Apply in 0.92 s, and no frame took longer than 67 ms meanwhile. Where it went past or short of the step:
+   - A fix that came up on the way (`709b254`): a Preview pressed during playback, in any tool, only stopped playback about half the time. The fade before it cleared the timer that loads the preview. On the Limiter it was 3 of 6 before and 0 of 6 after.
+   - Preview reads Stop while the preview on the wave has the settings on screen. After a slider moves it reads Preview again, and the new preview plays on from the same place. Hear removed during a preview switches what plays, also from the same place, without running the worker again.
+   - The button that waits for the worker reads Working, with a spinner, and the other buttons are off meanwhile.
+   - Discard, on a tool switch or Save's prompt, puts Denoise back at the last Apply. Reset Tool goes to 12 dB and 8 dB and forgets the last Apply, so the tool is clean after it.
+   - A slider away from the last Apply stops Ctrl+Z with "Undo doesn't cover Denoise settings. Use Reset Tool.", as EQ and the Limiter do.
 
 3. **From noise** (`feat/denoise-noise-parts`)
    - [ ] The `noise` look in `CutterOverlay`, and `noiseRegions` in `ToolEdits` with its name in History.

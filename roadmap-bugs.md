@@ -28,6 +28,18 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
   - [ ] EQ ▸ Norm: the hint says "Normalize after the EQ".
 - [ ] Denoise in the editor: a spectral gate with Auto and From noise, in three steps. → [denoise-plan.md](docs/denoise-plan.md)
   - [ ] Step 1, the engine, done on `feat/denoise-engine`: `npm run check:denoise` passes. No UI yet, so it is click-tested with step 2.
+  - [ ] Click-test step 2, the tool with Auto, on `feat/denoise-tool`:
+    - [ ] A hissy recording (an Internet Archive or Citizen DJ sample): with Auto at the defaults the hiss is clearly lower, and the hits keep their attack.
+    - [ ] Hear removed plays only hiss. With Threshold up, some music comes into it.
+    - [ ] Amount 0: Preview sounds like the original.
+    - [ ] A pad held through the whole file: Auto turns it down too (a known limit).
+    - [ ] 42 s of stereo: Preview is ready within about 2 s, and the editor doesn't freeze meanwhile.
+    - [ ] Apply: the version's name, the slice markers in place, and undo back to before it.
+    - [ ] After Apply: Denoise is still open with the same settings, and a second Apply makes a second version from the first.
+    - [ ] Save right after Apply goes through. Change a setting, then Save: it stops on Denoise.
+    - [ ] Apply & Switch from Denoise opens the other tool and keeps it open.
+    - [ ] The defaults on three or four real samples: note any sample where 12 dB or 8 dB is clearly wrong.
+    - [ ] Any tool: Preview pressed during playback plays the preview, and doesn't only stop.
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
 - [ ] Code health: one item per session, from the list below.
