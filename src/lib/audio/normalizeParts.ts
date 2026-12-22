@@ -1,6 +1,6 @@
 /**
- * Normalizing parts of a file: each part's peak goes to the same level, and the audio
- * round the parts is left as it was.
+ * Parts of a file: normalizing them, and mixing a processed copy of the file into them
+ * (EQ on parts). The audio round the parts is left as it was.
  */
 import type { Span } from './cuts';
 
@@ -66,4 +66,25 @@ export function normalizeParts(channels: Float32Array[], spans: readonly Span[],
         }
         return gain;
     });
+}
+
+/**
+ * Mixes `wet`, a processed copy of the whole file, into the parts of `dry`, in place. Inside
+ * a part, past its fades, `dry` becomes `wet`; in the fades the two are crossfaded by the
+ * weight of `partWeights`; outside the parts `dry` is not touched. `wet` is processed from
+ * the whole file, not part by part, so a filter has settled by the time a part starts and
+ * doesn't ring at its edge. Channels and lengths beyond the shorter of the two are left out.
+ */
+export function mixParts(dry: Float32Array[], wet: readonly Float32Array[], spans: readonly Span[], sampleRate: number, fade: number): void {
+    const channels = Math.min(dry.length, wet.length);
+    const frames = Math.min(dry[0]?.length ?? 0, wet[0]?.length ?? 0);
+    for (const { start, end, weight } of partWeights(spans, frames, sampleRate, fade)) {
+        for (let i = start; i < end; i++) {
+            const w = weight(i);
+            for (let c = 0; c < channels; c++) {
+                // Exactly the processed file where the weight is full, not a rounding of it.
+                dry[c][i] = w === 1 ? wet[c][i] : dry[c][i] + (wet[c][i] - dry[c][i]) * w;
+            }
+        }
+    }
 }
