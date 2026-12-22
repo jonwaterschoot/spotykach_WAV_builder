@@ -6,12 +6,12 @@ import { USB_FIRMWARE, usbTransferSupported, useUsbTransferEnabled } from '../li
 import { generateConfigText, parseConfigText } from '../utils/configText';
 import type { ProjectConfig } from '../types';
 import { UsbDiagnosticsButton } from './UsbDiagnosticsButton';
-import { ROW_INDENT, ROW_LABEL } from './configRows';
+import { ROW_BUTTON, ROW_INDENT, ROW_LABEL, ROW_QUIET } from './configRows';
 import { logger } from '../utils/logger';
 
 /**
- * `config.txt` over Spotykach's rear USB, for the config editors (Config mode and
- * Studio's config window). Firmware with protocol 1.1 (1.4.0 and later)
+ * `config.txt` over Spotykach's rear USB: the USB row of the config editors (Config mode
+ * and Studio's config window). Firmware with protocol 1.1 (1.4.0 and later)
  * reads and writes the file in transfer mode; it applies from the next power-on.
  *
  * Shares the one USB session with the sync window, so a connection made there is
@@ -23,8 +23,6 @@ interface UsbConfigBarProps {
     onRead: (config: ProjectConfig) => void;
     /** A finished read or write, for the container's own status line. */
     onDone?: (message: string) => void;
-    /** One row of buttons with a label in front, as in Studio's config window. */
-    compact?: boolean;
 }
 
 type Action = 'read' | 'write';
@@ -35,7 +33,7 @@ const record = (line: string, level: 'info' | 'error' = 'info') => {
     logger[level](`USB: ${line}`);
 };
 
-export const UsbConfigBar: React.FC<UsbConfigBarProps> = ({ config, onRead, onDone, compact = false }) => {
+export const UsbConfigBar: React.FC<UsbConfigBarProps> = ({ config, onRead, onDone }) => {
     const enabled = useUsbTransferEnabled();
     const usb = useUsbSession();
     const [busy, setBusy] = useState<Action | null>(null);
@@ -116,9 +114,7 @@ export const UsbConfigBar: React.FC<UsbConfigBarProps> = ({ config, onRead, onDo
             type="button"
             onClick={onClick}
             disabled={disabled}
-            className={`flex items-center justify-center gap-1.5 px-3 ${compact ? 'py-1.5' : 'py-2'} rounded-lg text-[11px] font-bold uppercase tracking-wider transition-all disabled:opacity-40 disabled:cursor-not-allowed ${primary
-                ? 'bg-indigo-600 hover:bg-indigo-500 text-white'
-                : 'border border-gray-800 bg-black/40 text-gray-300 hover:text-white hover:bg-white/5'}`}
+            className={`${ROW_BUTTON} ${primary ? 'bg-indigo-600 hover:bg-indigo-500 text-white' : ROW_QUIET}`}
         >
             {label}
         </button>
@@ -157,7 +153,7 @@ export const UsbConfigBar: React.FC<UsbConfigBarProps> = ({ config, onRead, onDo
         </p>
     );
 
-    if (compact) return (
+    return (
         <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
                 <span className={ROW_LABEL}><Usb size={12} /> USB</span>
@@ -168,24 +164,6 @@ export const UsbConfigBar: React.FC<UsbConfigBarProps> = ({ config, onRead, onDo
             </div>
             {writtenNote}
             <UsbDiagnosticsButton className={ROW_INDENT} />
-        </div>
-    );
-
-    return (
-        <div className="space-y-2 pt-3 border-t border-white/10">
-            <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-gray-500">
-                <Usb size={12} /> USB
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-                {button(<><FileDown size={14} /> Read over USB</>, () => void start('read'))}
-                {button(<><HardDrive size={14} /> Write over USB</>, () => void start('write'), true)}
-            </div>
-            <div className="flex items-start justify-between gap-2 text-[11px]">
-                <div className="min-w-0">{status}</div>
-                {actions}
-            </div>
-            {writtenNote}
-            <UsbDiagnosticsButton />
         </div>
     );
 };

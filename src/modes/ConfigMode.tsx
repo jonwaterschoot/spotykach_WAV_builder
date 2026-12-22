@@ -1,7 +1,8 @@
 import React, { useRef, useState } from 'react';
-import { ChevronLeft, Download, FileDown, FolderOpen, HardDrive, Upload } from 'lucide-react';
+import { ChevronLeft, Download, FileDown, FileText, FolderOpen, HardDrive, Upload } from 'lucide-react';
 import { ConfigForm } from '../components/ConfigForm';
 import { UsbConfigBar } from '../components/UsbConfigBar';
+import { ROW_BUTTON, ROW_INDENT, ROW_LABEL, ROW_QUIET } from '../components/configRows';
 import {
   canPickCard, defaultProjectConfig, downloadConfig, ensureWritable, pickCard,
   readConfigFromCard, readConfigFromFile, writeConfigToCard, type ConfigLocation,
@@ -144,80 +145,66 @@ export const ConfigMode: React.FC<ConfigModeProps> = ({ onExitToHub }) => {
 
           {/* Where the settings come from and go */}
           <div className="rounded-xl border border-white/10 bg-synthux-panel/80 p-4 sm:p-5 space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="text-sm font-bold tracking-tight">
-                  {card ? card.name : 'No card connected'}
-                </h2>
-                <p className="text-[11px] text-gray-500 mt-0.5">
-                  {card
-                    ? readFrom
-                      ? `Settings below were read from ${readFrom === 'sk' ? 'SK/config.txt' : 'config.txt at the card root'}.`
-                      : 'Nothing read yet, so the settings below are whatever is on screen.'
-                    : 'These settings are the device defaults until you read a card or open a file.'}
-                </p>
-              </div>
-              {card && hasPicker && (
-                <button
-                  onClick={handleChangeCard}
-                  disabled={busy}
-                  className="shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[10px] font-bold uppercase
-                    tracking-widest text-gray-400 hover:text-white hover:bg-white/10 transition-colors disabled:opacity-40"
-                >
-                  <FolderOpen size={13} /> Change
-                </button>
-              )}
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold tracking-tight">
+                {card ? card.name : 'No card connected'}
+              </h2>
+              <p className="text-[11px] text-gray-500 mt-0.5">
+                {card
+                  ? readFrom
+                    ? `Settings below were read from ${readFrom === 'sk' ? 'SK/config.txt' : 'config.txt at the card root'}.`
+                    : 'Nothing read yet, so the settings below are whatever is on screen.'
+                  : 'These settings are the device defaults until you read a card or open a file.'}
+              </p>
             </div>
 
-            <div className="grid gap-2 sm:grid-cols-2">
+            {/* A row per way to the device, each with its label in front, as in Studio's config window */}
+            <div className="space-y-2">
               {hasPicker && (
-                <>
-                  <button
-                    onClick={handleReadFromCard}
-                    disabled={busy}
-                    className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-gray-800
-                      bg-black/40 text-gray-300 hover:text-white hover:bg-white/5 transition-all
-                      text-[11px] font-bold uppercase tracking-wider disabled:opacity-40"
-                  >
-                    <FileDown size={14} /> Read from card
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={ROW_LABEL}><HardDrive size={12} /> Card</span>
+                  <button onClick={handleReadFromCard} disabled={busy} className={`${ROW_BUTTON} ${ROW_QUIET}`}>
+                    <FileDown size={14} /> Read
                   </button>
-                  <button
-                    onClick={handleWriteToCard}
-                    disabled={busy}
-                    className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-synthux-blue text-black
-                      font-bold hover:scale-[1.02] transition-all text-[11px] uppercase tracking-wider disabled:opacity-40"
-                  >
-                    <HardDrive size={14} strokeWidth={3} /> Write to card
+                  <button onClick={handleWriteToCard} disabled={busy} className={`${ROW_BUTTON} bg-synthux-blue text-black hover:brightness-110`}>
+                    <HardDrive size={14} strokeWidth={3} /> Write
                   </button>
-                </>
+                  {card && (
+                    <button onClick={handleChangeCard} disabled={busy} title="Pick another card"
+                      className="ml-auto flex items-center gap-1.5 text-[11px] text-gray-400 hover:text-white disabled:opacity-40">
+                      <FolderOpen size={12} /> Change card
+                    </button>
+                  )}
+                </div>
               )}
 
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                disabled={busy}
-                className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-gray-800
-                  bg-black/40 text-gray-300 hover:text-white hover:bg-white/5 transition-all
-                  text-[11px] font-bold uppercase tracking-wider disabled:opacity-40"
-              >
-                <Upload size={14} /> Open config.txt
-              </button>
-              <button
-                onClick={handleDownload}
-                disabled={busy}
-                className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg transition-all
-                  text-[11px] font-bold uppercase tracking-wider disabled:opacity-40 ${hasPicker
-                    ? 'border border-gray-800 bg-black/40 text-gray-300 hover:text-white hover:bg-white/5'
-                    : 'bg-synthux-blue text-black hover:scale-[1.02]'}`}
-              >
-                <Download size={14} /> Download config.txt
-              </button>
-            </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={ROW_LABEL}><FileText size={12} /> File</span>
+                <button onClick={() => fileInputRef.current?.click()} disabled={busy} className={`${ROW_BUTTON} ${ROW_QUIET}`}>
+                  <Upload size={14} /> Open
+                </button>
+                {/* Without a folder picker the download is the only way to the card, so it leads. */}
+                <button
+                  onClick={handleDownload}
+                  disabled={busy}
+                  className={`${ROW_BUTTON} ${hasPicker ? 'bg-gray-800 text-white hover:bg-gray-700' : 'bg-synthux-blue text-black hover:brightness-110'}`}
+                >
+                  <Download size={14} /> Download
+                </button>
+              </div>
 
-            <UsbConfigBar
-              config={config}
-              onRead={read => { setConfig(read); setReadFrom(null); }}
-              onDone={text => say(text)}
-            />
+              <UsbConfigBar
+                config={config}
+                onRead={read => { setConfig(read); setReadFrom(null); }}
+                onDone={text => say(text)}
+              />
+
+              {status && (
+                <p role="status" className={`${ROW_INDENT} text-[11px] leading-relaxed ${status.tone === 'warn' ? 'text-synthux-orange' : 'text-synthux-yellow'}`}>
+                  {status.text}
+                </p>
+              )}
+            </div>
 
             <input
               ref={fileInputRef}
@@ -226,12 +213,6 @@ export const ConfigMode: React.FC<ConfigModeProps> = ({ onExitToHub }) => {
               onChange={handleOpenFile}
               className="hidden"
             />
-
-            {status && (
-              <p className={`text-[11px] leading-relaxed ${status.tone === 'warn' ? 'text-synthux-orange' : 'text-synthux-yellow'}`}>
-                {status.text}
-              </p>
-            )}
           </div>
 
           {/* The settings themselves */}

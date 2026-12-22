@@ -190,7 +190,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                         </button>
                     </div>
 
-                    <UsbConfigBar compact config={config} onRead={onChange} onDone={setSaveStatus} />
+                    <UsbConfigBar config={config} onRead={onChange} onDone={setSaveStatus} />
 
                     {saveStatus && <p role="status" className={`${ROW_INDENT} text-[11px] text-synthux-yellow font-bold`}>{saveStatus}</p>}
                 </div>
