@@ -54,6 +54,13 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
     - [ ] Pause, then Play: Hear original stays as it was.
     - [ ] Hear removed, then Hear original: from what is taken out to the file.
     - [ ] Stop: Hear original is off, and Play plays the file as before.
+  - [ ] Click-test step 5, Hear original in EQ, the Limiter and Normalize, on `feat/hear-original-tools`:
+    - [ ] EQ with a band moved: Preview, then Hear original on and off. No gap, and the EQ comes and goes.
+    - [ ] The Advanced EQ window: its Hear original does the same.
+    - [ ] Limiter: Preview, Hear original, then Stop. The preview stops, and Play plays the file.
+    - [ ] Normalize: Preview and Hear original. A new level: Preview plays it, from the same place.
+    - [ ] Normalize with a part: Preview, and only the part is louder.
+    - [ ] A Limiter preview at its defaults, then Denoise: Denoise's Hear original is off.
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
 - [ ] Code health: one item per session, from the list below.
