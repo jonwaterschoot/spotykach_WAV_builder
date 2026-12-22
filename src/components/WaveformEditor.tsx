@@ -4543,7 +4543,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                         ) : (<>
                             <UndoList undo={undoSteps.map(actionItem)} redo={redoSteps.map(actionItem)}
                                 start={{ label: isViewingOther ? `Opened "${versionName(loadedVersionId)}"` : 'Before these actions' }} onGo={goSteps} />
-                            <p className="px-2.5 pt-1 text-[11px] leading-snug text-gray-500">Trim/Fade, EQ, Limiter and Loop are listed once applied.</p>
+                            <p className="px-2.5 pt-1 text-[11px] leading-snug text-gray-500">Trim/Fade, EQ, Limiter, Loop and the Denoise settings are listed once applied.</p>
                         </>)) : [...versions].sort((a,b) => b.timestamp - a.timestamp).map((v) => {
                             const isActive = v.id === loadedVersionId;
                             const isSelected = selectedVersionIds.has(v.id);
