@@ -62,6 +62,8 @@ Measured Dec 22 on Jon's laptop: the FFTs for 42 s (3,942 frames, 11,826 FFTs of
 | Amount | 0 to 40 dB | 12 dB | ffmpeg's `afftdn` default: easy to hear, gentle on music. |
 | Threshold | 0 to 20 dB | 8 dB | About noisereduce's 1.5 standard deviations for hiss. The level of noise in one bin varies by about 5.6 dB. |
 
+These are the defaults for now. Step 2's click-test checks them on real samples.
+
 ### Known limits
 
 - **A note held through the whole file looks like noise to Auto.** A pad, a drone or a bass under a whole loop never lets its frequencies go quiet, so Auto turns them down. From noise doesn't have this problem, as long as there is a moment with only the noise. Hear removed shows it.
@@ -71,14 +73,16 @@ Measured Dec 22 on Jon's laptop: the FFTs for 42 s (3,942 frames, 11,826 FFTs of
 
 ## The tool
 
-- `denoise` in the tool menu: group **Tone**, label **Denoise**, description "Turn down hiss, hum and other steady noise", colour cyan.
+- `denoise` in the tool menu: group **Tone**, after EQ and Pitch, label **Denoise**, description "Turn down hiss, hum and other steady noise", colour cyan.
 - The panel, left to right:
   - Mode: **Auto** or **From noise**.
   - With From noise: what is marked ("2 parts, 1.4 s"), or the hint "Double-click the wave to mark a part where only the noise plays."
   - **Amount** and **Threshold**, double-click to reset.
   - **Preview** and Stop, **Hear removed** (a toggle that plays what the gate takes out), **Apply**, **Reset Tool**.
-- Apply makes a version named "Denoised (Auto, 12 dB, threshold 8 dB)" or "Denoised (1.4 s of noise, 12 dB, threshold 8 dB)", tagged `denoised`. The tag is added to the `processing` type in `types.ts`, `App.tsx` and the editor's `onSave` props. The tool closes, like the Limiter.
-- Unsaved work: settings off their defaults, or noise parts on the wave, light the tool's dot, stop Save (`listUnappliedTools`) and ask on a tool switch. `applyActiveTool`, `resetToolState` and `handleDiscardChanges` get a `denoise` case.
+- Apply makes a version named "Denoised (Auto, 12 dB, threshold 8 dB)" or "Denoised (1.4 s of noise, 12 dB, threshold 8 dB)", tagged `denoised`. The tag is added to the `processing` type in `types.ts`, `App.tsx` and the editor's `onSave` props.
+- After Apply the tool stays open, like Normalize, for a second pass on the new version. The mode, the sliders and the noise parts stay as they were, so a second From noise pass learns what noise is left in the same parts.
+- Apply can be awaited: the pause before it is in the Apply button, not inside the apply, so Apply & Switch opens the next tool only after the version is saved. Normalize had this race, and it was fixed this way.
+- Unsaved work: a setting or a noise part that differs from the last Apply (from the defaults and no parts, before the first Apply) lights the tool's dot, stops Save (`listUnappliedTools`) and asks on a tool switch. Right after Apply the tool is clean, so Save goes through. `applyActiveTool`, `resetToolState` and `handleDiscardChanges` get a `denoise` case.
 - The noise parts are in `ToolEdits` as `noiseRegions`, so undo and History cover them ("Add noise part at 1.20 s"). The mode and the sliders are plain state, like the Limiter's.
 
 ## Decisions (Dec 22, 2026)
@@ -88,16 +92,13 @@ Measured Dec 22 on Jon's laptop: the FFTs for 42 s (3,942 frames, 11,826 FFTs of
 - **Auto listens to each frequency's quietest moments,** not to noisereduce's non-stationary mode. That mode compares each frame with a 2 s running average of the same frequency, so any held note looks like noise to it. The quietest moments only fail on notes held through the whole file.
 - **One mask for both channels,** so the stereo image stays as it is.
 - **The whole file only.** Denoising inside parts, as Normalize does, is in Later.
-
-## Open questions
-
-- **Group:** Tone, or a new Repair group in the tool menu, for Denoise now and Declick or a hum filter later?
-- **After Apply:** should Denoise stay open for a second pass, as Normalize now does?
-- **Defaults:** keep 12 dB and 8 dB, or change them after the first click-test on real samples?
+- **In the Tone group,** not a new Repair group. If Declick or a hum filter join later, they go there too.
+- **Stays open after Apply,** like Normalize, so a second pass needs no reopening.
+- **Amount 12 dB and Threshold 8 dB** for now, checked at step 2's click-test.
 
 ## Steps
 
-One branch each, stacked on the one before. Step 1 starts from `feat/limiter-normalize`, as step 3 needs the overlay looks from `feat/normalize-parts`. Each step adds its click-test list to the roadmap, and the changelog entry comes with the release.
+One branch each, stacked on the one before. Step 1 starts from the top of the current stack (`docs/denoise-decisions`), which holds the overlay looks from `feat/normalize-parts` that step 3 needs. Each step adds its click-test list to the roadmap, and the changelog entry comes with the release.
 
 1. **The engine** (`feat/denoise-engine`)
    - [ ] `fft.ts` moves to `src/lib/audio/` and gets `ifft`. `hits.ts` imports it from there, and `npm run check:mangler` still passes.
@@ -116,6 +117,7 @@ One branch each, stacked on the one before. Step 1 starts from `feat/limiter-nor
 2. **The tool with Auto** (`feat/denoise-tool`)
    - [ ] The menu entry and the panel as above, with Auto only: From noise is hidden until step 3.
    - [ ] Preview, Hear removed and Apply through the worker. The buttons show busy while it works.
+   - [ ] Apply keeps the tool open and can be awaited. Dirty is measured from the last Apply.
    - [ ] Dirty, the Save stop, Apply & Switch, Reset Tool and Discard.
    - [ ] The `denoised` tag. The README's tool list.
    - Click-test:
@@ -125,7 +127,10 @@ One branch each, stacked on the one before. Step 1 starts from `feat/limiter-nor
      - A pad held through the whole file: Auto turns it down too (a known limit).
      - 42 s of stereo: Preview is ready within about 2 s, and the editor doesn't freeze meanwhile.
      - Apply: the version's name, the slice markers in place, and undo back to before it.
-     - Settings changed, then Save: it stops on Denoise. Apply & Switch from Denoise.
+     - After Apply: Denoise is still open with the same settings, and a second Apply makes a second version from the first.
+     - Save right after Apply goes through. Change a setting, then Save: it stops on Denoise.
+     - Apply & Switch from Denoise opens the other tool and keeps it open.
+     - The defaults on three or four real samples: note any sample where 12 dB or 8 dB is clearly wrong.
 
 3. **From noise** (`feat/denoise-noise-parts`)
    - [ ] The `noise` look in `CutterOverlay`, and `noiseRegions` in `ToolEdits` with its name in History.
@@ -136,6 +141,7 @@ One branch each, stacked on the one before. Step 1 starts from `feat/limiter-nor
      - Two noise parts count together, and "2 parts, 1.4 s" shows.
      - Under 0.25 s marked: Preview and Apply are off, and the hint says how much is needed.
      - Ctrl+Z takes back a noise part, and History names it.
+     - After Apply the noise parts are still there, and a second Apply turns down what noise is left.
 
 ## Later
 
