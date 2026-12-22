@@ -1144,6 +1144,8 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     /** Normalize after limiting. Auto's makeup gain takes the peaks far past its ceiling. */
     const [limiterNormalize, setLimiterNormalize] = useState(true);
     const [isPreviewingLimiter, setIsPreviewingLimiter] = useState(false);
+    /** The key of the level and parts the Normalize preview on the wave was made with. Null: no preview. */
+    const [normalizePreviewKey, setNormalizePreviewKey] = useState<string | null>(null);
 
     // Denoise State: plain state, like the Limiter's, which undo doesn't cover. The noise parts are in `edits`.
     const [denoiseMode, setDenoiseMode] = useState<DenoiseMode>(DENOISE_START.mode);
@@ -1384,6 +1386,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         setIsPreviewingEQ(false);
         setIsPreviewingLimiter(false);
         setDenoisePreviewKey(null);
+        setNormalizePreviewKey(null);
         setIsPreviewingCut(false);
         setIsPreviewingLoop(false);
         setPreviewPitchRegions([]);
@@ -1481,6 +1484,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         setIsPreviewingEQ(false);
         setIsPreviewingLimiter(false);
         setDenoisePreviewKey(null);
+        setNormalizePreviewKey(null);
         setIsPreviewingCut(false);
         setIsPreviewingLoop(false);
         setMangleTake(null);
@@ -3103,19 +3107,69 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
      * saved, so "Apply & Switch" opens the next tool after it. The transport must be
      * stopped first.
      */
+    /** The file normalized to `level`: its parts, or the whole of it. The preview and Apply both go through here. */
+    const normalizeBuffer = async (source: AudioBuffer, level: number) => {
+        const parts = normalizeRegions.map(r => ({ start: r.start, end: r.end }));
+        return parts.length ? audioProcessor.normalizeParts(source, parts, level, normalizeFade) : audioProcessor.normalize(source, level);
+    };
+    const normalizeKey = JSON.stringify([normalizationLevel, normalizeRegions.map(r => [r.start, r.end]), normalizeRegions.length ? normalizeFade : 0]);
+
+    /** Back to the file itself, after a Normalize preview. */
+    const stopNormalizePreview = () => {
+        setNormalizePreviewKey(null);
+        triggerSafePause(async () => {
+            if (!currentBlob) return;
+            setIsPlaying(false);
+            await loadSourceBlob(currentBlob);
+        });
+    };
+
+    /** Preview, or Stop while the preview on the wave has the level and parts on screen. A new preview plays on from the same place. */
+    const handlePreviewNormalize = async () => {
+        if (!originalBuffer || !wavesurfer.current) return;
+        const key = normalizeKey;
+        if (normalizePreviewKey === key) {
+            stopNormalizePreview();
+            return;
+        }
+        setIsProcessing(true);
+        try {
+            const processed = await normalizeBuffer(originalBuffer, normalizationLevel);
+            const meta = { ...(metadata || {}), slicePoints, tempo: tempo || undefined, id: metadata?.id || slot.fileId || uuidv4() };
+            const blob = encodeWAV(processed, meta);
+            const from = normalizePreviewKey !== null ? wavesurfer.current.getCurrentTime() : 0;
+            triggerSafePause(async () => {
+                if (!wavesurfer.current) return;
+                await loadPreviewBlob(blob);
+                armAB(processed, 'normalize');
+                if (from > 0) wavesurfer.current.setTime(from);
+                wavesurfer.current.play();
+            });
+            if (previewingVersionId) {
+                previewAudio.pause();
+                setPreviewingVersionId(null);
+            }
+            setNormalizePreviewKey(key);
+        } catch (e) {
+            console.error(e);
+            showToast("Normalize couldn't make the preview. Try again.", "error");
+        } finally {
+            setIsProcessing(false);
+        }
+    };
+
     const handleApplyNormalization = async (level: number = -1) => {
         if (!originalBuffer) return;
         const parts = normalizeRegions.map(r => ({ start: r.start, end: r.end }));
         const what = parts.length ? `${parts.length} part${parts.length === 1 ? '' : 's'} ` : '';
         setIsProcessing(true);
         try {
-            const normalized = parts.length
-                ? audioProcessor.normalizeParts(originalBuffer, parts, level, normalizeFade)
-                : await audioProcessor.normalize(originalBuffer, level);
+            const normalized = await normalizeBuffer(originalBuffer, level);
             const meta = { ...(metadata || {}), slicePoints, tempo: tempo || undefined, id: metadata?.id || slot.fileId || uuidv4(), processing: ['normalized'] };
             const newBlob = await audioProcessor.toWav(normalized, meta);
             const detail = parts.length ? `${level}dB, ${Math.round(normalizeFade * 1000)} ms fade` : `${level}dB`;
             onSave(newBlob, normalized.duration, `Normalized ${what}(${detail})`, true, ['normalized']);
+            setNormalizePreviewKey(null);
             if (parts.length) setTool('normalizeRegions', NONE);
             setHasNormalized(true);
             showToast(`Normalized ${what}to ${level}dB!`, "success");
@@ -5026,6 +5080,21 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                             <div className="h-6 w-px bg-gray-800 phone:hidden"></div>
 
                                             <div className="flex items-center gap-2 phone:flex-wrap">
+                                                {(() => {
+                                                    const stops = normalizePreviewKey === normalizeKey;
+                                                    return (
+                                                        <button onClick={() => void handlePreviewNormalize()}
+                                                            disabled={isProcessing}
+                                                            className={`flex items-center gap-2 px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wider transition-colors disabled:cursor-wait ${stops ? 'bg-yellow-500 text-black hover:bg-gray-800 hover:text-white' : 'bg-gray-800 hover:bg-yellow-500 hover:text-black text-white'}`}
+                                                            onMouseEnter={() => setHelpText(stops ? "Stop Preview" : normalizePreviewKey !== null ? "Hear Normalize with the new settings" : "Hear Normalize Effect")}
+                                                            onMouseLeave={() => setHelpText("")}
+                                                        >
+                                                            {stops ? <Pause size={12} /> : <Play size={12} />}
+                                                            {stops ? "Stop" : "Preview"}
+                                                        </button>
+                                                    );
+                                                })()}
+                                                {hearOriginalButton('normalize', 'bg-yellow-500 text-black', 'text-yellow-400')}
                                                 <button
                                                     onClick={() => triggerSafePause(() => handleApplyNormalization(normalizationLevel))}
                                                     disabled={isProcessing}
