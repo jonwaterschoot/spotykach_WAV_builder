@@ -11,14 +11,6 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 - [ ] The damaged SD card from the device tests: not reproduced. → [device-test-plan.md](docs/usbuploader/device-test-plan.md)
 
 **Other**
-- [x] Click-test, in 4.8.0: done.
-- [x] Normalize on parts, on `feat/normalize-parts`: click-tested. The changelog entry comes with the release.
-- [x] Normalize staying open, on `feat/normalize-stays-open`: click-tested. The changelog entry comes with the release.
-- [x] The Limiter's Normalize, on `feat/limiter-normalize`: click-tested. The changelog entry comes with the release.
-- [x] Denoise in the editor, with Auto, From noise and Hear removed, and Hear original in Denoise, Automation, EQ, the Limiter and Normalize: click-tested, steps 1 to 6. The changelog entry comes with the release. → [denoise-plan.md](docs/denoise-plan.md)
-- [x] EQ on parts, and Loop over the parts in Normalize and EQ: click-tested, steps 1 to 3. The changelog entry comes with the release. → [eq-parts-plan.md](docs/eq-parts-plan.md)
-- [x] The Slicer up to 128 slices, on `feat/slicer-128`: click-tested. The changelog entry comes with the release.
-- [x] The `#/config` buttons in rows, as in Studio's config.txt window, on `feat/config-page-buttons`: click-tested. The changelog entry comes with the release.
 - [ ] Code health: one item per session, from the list below.
 - [ ] Both decks on one MIDI channel: only Deck A responds, as the firmware checks A's channel first (`else if` in `_process_note_on` and `_process_cc`). The manual's MIDI › MIDI Channel section said "You can also specify the same channel for both decks" and now says "Give each deck its own channel: on a shared channel, only Deck A responds." Asked Vlad on PR #32 whether both decks should respond; if so, it's a small firmware change. Waiting on an answer. → [PR #32 comment](https://github.com/Synthux-Academy/Spotykach/pull/32#issuecomment-7970070271)
 

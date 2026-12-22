@@ -9,6 +9,14 @@
     "pinned": true
   },
   {
+    "id": "denoise",
+    "title": "Denoise, A/B and parts on a loop (v4.9.0)",
+    "date": "2026-12-22",
+    "file": "4.9.0-denoise.md",
+    "image": "images/denoise-from-noise.png",
+    "category": "Feature"
+  },
+  {
     "id": "undo",
     "title": "Undo, and cue points in the editor (v4.8.0)",
     "date": "2026-12-21",

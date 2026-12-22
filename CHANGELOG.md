@@ -1,5 +1,67 @@
 # Changelog
 
+## [4.9.0] - 2026-12-22
+
+Denoise in the editor, and Hear original for A/B listening during a preview. Normalize and
+EQ work on parts of the file, and Loop plays only the parts. The
+[news post](public/news/4.9.0-denoise.md) has the short version.
+
+### Added
+
+- **Denoise,** in the editor's Tone group, turns down steady noise such as hiss, hum or room
+  tone and leaves the music. *Auto* finds the noise in the quietest moments of each
+  frequency. *From noise* learns it from parts marked on the wave where only the noise
+  plays, 0.25 s or more in all. Amount goes from 0 to 40 dB (12 to start), Threshold from 0
+  to 20 dB (8 to start). *Hear removed* plays what it takes out. Apply makes a version
+  tagged `denoised` and keeps the tool open for a second pass. A note held through the
+  whole file looks like noise to Auto: mark the noise for that one.
+- **Hear original** in Automation, EQ, Denoise, the Limiter and Normalize, and in the
+  Advanced EQ window. During a preview it switches to the file as it is, from the same
+  moment, with a short crossfade and no gap. Switch back and forth while it plays.
+- **Normalize on parts.** Double-click the wave to mark parts, or *Pick slices*: each part's
+  peak goes to the same level, and the gain fades in and out inside the part over 0 to
+  500 ms (20 ms to start), so the edges don't click. Without parts, Normalize does the
+  whole file as before.
+- **Normalize has a Preview,** of the whole file or of the parts at the target level.
+- **EQ on parts.** Mark parts on the wave or *Pick slices*, and only they change. The EQ
+  fades in and out inside each part, 20 ms to start, and outside the parts the file stays
+  as it was. The 10-band EQ uses the same parts. *Norm* still normalizes the whole file
+  after the EQ.
+- **Loop over the parts** in Normalize and EQ. With parts on the wave, Loop plays only the
+  parts, one after the other, then from the first again. Also during a preview, where Hear
+  original switches while it loops. A click on the wave plays on from there, or from the
+  next part when it lands between two.
+- **Limiter: Normalize -1 dB,** on to start, brings the peak to -1 dB after limiting.
+  Auto's makeup gain took the peaks past the Ceiling, and the file came out much louder.
+  With Normalize on, the Ceiling is dimmed: normalizing undoes its gain.
+
+### Changed
+
+- **Undo covers the parts** in Normalize, EQ and Denoise ("Add EQ part at 1.75 s"). The
+  settings of Trim/Fade, EQ, the Limiter, Denoise and Loop are still not steps.
+- **Normalize stays open after Apply,** for the next parts or level. EQ still closes after
+  Apply, and clears its parts.
+- **The Slicer goes up to 128 slices,** as many as MIDI CC 20 (Position, 0 to 127) can pick.
+  Double-clicked markers stopped at 100, Auto-Slice at 32 and Detect at 255. A file with
+  more cue points still loads and plays, but CC 20 can't pick the slices past 128. The
+  counter on the wave counts slices, so with no markers it reads 1/128.
+- **The `#/config` page has its buttons in rows,** as in Studio's `config.txt` window: Card,
+  File and USB each take one row, with the label in front. Change card is at the right of
+  the card row.
+
+### Fixed
+
+- **Editor: a Preview pressed during playback only stopped the playback,** about half the
+  time. It loads the preview every time now.
+- **Limiter: Stop during a preview played the preview again** from the start.
+- **EQ: the hint on the Normalize toggle said "Normalize before EQ".** It normalizes after
+  the EQ, and the hint says so.
+- **`config.txt` editors: outlined buttons were 2 px taller than the filled ones beside
+  them.** In a narrow window the USB hint goes under its buttons, not into a column a few
+  words wide.
+
+---
+
 ## [4.8.0] - 2026-12-21
 
 Undo: Ctrl+Z on the tapes and in the editor, each with a list of the steps. Cue points show
