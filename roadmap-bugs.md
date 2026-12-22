@@ -16,7 +16,7 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 - [x] Normalize staying open, on `feat/normalize-stays-open`: click-tested. The changelog entry comes with the release.
 - [x] The Limiter's Normalize, on `feat/limiter-normalize`: click-tested. The changelog entry comes with the release.
 - [x] Denoise in the editor, with Auto, From noise and Hear removed, and Hear original in Denoise, Automation, EQ, the Limiter and Normalize: click-tested, steps 1 to 6. The changelog entry comes with the release. → [denoise-plan.md](docs/denoise-plan.md)
-- [ ] EQ on parts, and Loop over the parts: a plan with four open questions. → [eq-parts-plan.md](docs/eq-parts-plan.md)
+- [ ] EQ on parts, and Loop over the parts. Step 1, the mix, is done on `feat/eq-parts-engine`, not click-tested: there is no UI yet, so it is click-tested with step 2. → [eq-parts-plan.md](docs/eq-parts-plan.md)
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
 - [ ] Code health: one item per session, from the list below.

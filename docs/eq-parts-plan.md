@@ -58,14 +58,22 @@ Rules:
 One branch each, stacked on the one before. Each step adds its click-test list to the roadmap, and the changelog entry comes with the release.
 
 1. **The mix** (`feat/eq-parts-engine`)
-   - [ ] `partWeights` in `normalizeParts.ts`, used by `normalizeParts` and by a new `mixParts(dry, wet, spans, sampleRate, fade)`.
-   - [ ] Checks in `check-normalize.mjs`, run by `npm run check:normalize`:
+   - [x] `partWeights` in `normalizeParts.ts`, used by `normalizeParts` and by a new `mixParts(dry, wet, spans, sampleRate, fade)`.
+   - [x] Checks in `check-normalize.mjs`, run by `npm run check:normalize`:
      - Normalize's output is the same, sample for sample, after the move.
      - Outside the parts the output is the file. Inside, past the fades, it is the EQ'd file.
      - The weight goes from 0 to 1 over the fade with no step.
      - White noise with a +12 dB high shelf on one part: no sample-to-sample step at its edges larger than the noise's own.
      - How much a 20 ms fade thins a band near a peak's frequency, in dB.
    - Click-test: none, there is no UI yet. It is click-tested with step 2.
+
+   **Done on `feat/eq-parts-engine`** (`ab989c2`, `5dc2016`), stacked on `docs/eq-parts-decisions`. Not click-tested: there is no UI until step 2. `check:normalize`, `check:cuts`, `check:undo` and `check:denoise` pass, and `tsc -b` is clean. The check's filters follow the Audio EQ Cookbook, as Web Audio's BiquadFilterNode does. Measured:
+   - With 20 ms fades, the edges of a part step no more than the processed signal's own step (1.000 times). With no fade they step 19.4 times as much.
+   - A 20 ms fade thins a band by at most 0.46 dB: 700 Hz under a +12 dB peak at 1 kHz, for peaks of +12 and −12 dB and sines from 500 Hz to 2 kHz. The check holds it under 1 dB.
+
+   Where it went past or short of the step:
+   - The click check uses a 200 Hz sine under a +12 dB low shelf, not white noise under a high shelf. In white noise each sample steps as far as a click would, so a click doesn't show. A sine is smooth, and the same part with no fade shows that the check does see a click.
+   - Two more checks: with a processed copy shorter than the file, a part is mixed only as far as the copy goes, and with no parts the file stays as it was.
 2. **EQ on parts** (`feat/eq-parts`)
    - [ ] The `eq` look in `CutterOverlay`, and `eqRegions` in `ToolEdits` with its names in History.
    - [ ] The panel row, *Pick slices*, Preview and Hear original with parts, Apply's name, and unsaved work.
