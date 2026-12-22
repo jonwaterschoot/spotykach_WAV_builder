@@ -151,15 +151,25 @@ One branch each, stacked on the one before. Step 1 starts from the top of the cu
    - A slider away from the last Apply stops Ctrl+Z with "Undo doesn't cover Denoise settings. Use Reset Tool.", as EQ and the Limiter do.
 
 3. **From noise** (`feat/denoise-noise-parts`)
-   - [ ] The `noise` look in `CutterOverlay`, and `noiseRegions` in `ToolEdits` with its name in History.
-   - [ ] The Mode switch, what is marked, the hint, and Preview and Apply off below 0.25 s of noise, with a hint that says why.
-   - [ ] The README's line.
+   - [x] The `noise` look in `CutterOverlay`, and `noiseRegions` in `ToolEdits` with its name in History.
+   - [x] The Mode switch, what is marked, the hint, and Preview and Apply off below 0.25 s of noise, with a hint that says why.
+   - [x] The README's line.
    - Click-test:
      - Mark 0.5 s of hiss only on the pad file: the pad keeps its level, and the hiss goes down.
      - Two noise parts count together, and "2 parts, 1.4 s" shows.
      - Under 0.25 s marked: Preview and Apply are off, and the hint says how much is needed.
      - Ctrl+Z takes back a noise part, and History names it.
      - After Apply the noise parts are still there, and a second Apply turns down what noise is left.
+
+   **Done on `feat/denoise-noise-parts`** (`e6f0479`, `f2e0b13`, `7894f26`), stacked on step 2's branch. Not click-tested. `check:undo` passes with three new checks for the noise parts. Checked in headless Chrome on 6 s of a pad with hiss under it and 1 s of hiss alone: the hint, Preview and Apply off with no parts and with 0.2 s, on at 0.5 s, the version "Denoised (0.5 s of noise, 12 dB, threshold 8 dB)", the part still there after Apply, a second Apply, two parts, Ctrl+Z on a part and its name in History, and the parts hidden in Auto. From noise took the hiss down 11.9 dB and the pad, hiss included, 0.51 dB. Auto took the same pad down 12.0 dB. Step 2's browser checks pass again on this branch. Where it went past or short of the step:
+   - The pad alone loses 0.23 dB, from the ±2-bin smoothing. The rest of the 0.51 dB is the hiss under it. ±1 bin keeps the pad within 0.05 dB but takes 0.3 dB less noise out, so the smoothing stays as step 1 tuned it.
+   - The noise parts show and take double-clicks only in From noise. In Auto they are hidden and kept.
+   - Undo or redo of a noise part switches the mode to From noise, so the change is on screen.
+   - Reset Tool clears the parts in one step, which undo takes back. Discard puts back the parts of the last Apply.
+   - Apply & Switch has no button to turn off, so below 0.25 s Apply stops with "Mark at least 0.25 s of noise first, or pick Auto".
+   - The noise parts snap to the slice markers when Snap is on, like the cut parts.
+   - History's note named Trim/Fade, EQ, Limiter and Loop as the tools it lists once applied. It now names the Denoise settings too (`f2e0b13`).
+   - Open: the noise parts stay on every version that loads, not only on the one Denoise makes. After a Trim or a Cut they mark the old times, over other audio. Normalize's and Pitch's parts are cleared on a load instead. Clearing the noise parts there also means clearing them from the last Apply, or Denoise counts as unsaved, so it waits for the click-test.
 
 ## Later
 

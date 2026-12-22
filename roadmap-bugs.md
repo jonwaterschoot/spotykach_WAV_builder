@@ -40,6 +40,13 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
     - [ ] Apply & Switch from Denoise opens the other tool and keeps it open.
     - [ ] The defaults on three or four real samples: note any sample where 12 dB or 8 dB is clearly wrong.
     - [ ] Any tool: Preview pressed during playback plays the preview, and doesn't only stop.
+  - [ ] Click-test step 3, From noise, on `feat/denoise-noise-parts`:
+    - [ ] Mark 0.5 s of hiss only on the pad file: the pad keeps its level, and the hiss goes down.
+    - [ ] Two noise parts count together, and "2 parts, 1.4 s" shows.
+    - [ ] Under 0.25 s marked: Preview and Apply are off, and the hint says how much is needed.
+    - [ ] Ctrl+Z takes back a noise part, and History names it.
+    - [ ] After Apply the noise parts are still there, and a second Apply turns down what noise is left.
+    - [ ] From noise Apply, then Trim the start: the noise parts stay at the old times. Decide if they should clear.
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
 - [ ] Code health: one item per session, from the list below.
