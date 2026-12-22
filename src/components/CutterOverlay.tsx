@@ -22,7 +22,18 @@ interface CutterOverlayProps {
     snapToSlices?: boolean;
     /** A click cuts the slice between two `snapPoints`, or keeps it again. Cuts can't be drawn or dragged meanwhile. */
     pickSlices?: boolean;
+    /** The Cutter's red stripes, or Normalize's parts in yellow. */
+    look?: 'cut' | 'normalize';
+    /** Normalize: seconds the gain fades over, inside each end of a part. */
+    fade?: number;
+    /** Over each part. Default: the look's own. */
+    label?: string;
 }
+
+const LOOKS = {
+    cut: { edge: '#dc2626', selectedEdge: '#ef4444', body: 'url(#cutStripes)', tint: 'rgba(239,68,68,0.15)', text: '#ef4444', dim: 'rgba(239,68,68,0.7)', label: '✂ CUT' },
+    normalize: { edge: '#ca8a04', selectedEdge: '#eab308', body: 'rgba(234,179,8,0.06)', tint: 'rgba(234,179,8,0.18)', text: '#eab308', dim: 'rgba(234,179,8,0.7)', label: 'NORMALIZE' },
+} as const;
 
 const CutterOverlay: React.FC<CutterOverlayProps> = ({
     regions,
@@ -35,7 +46,11 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
     snapPoints = [],
     snapToSlices = false,
     pickSlices = false,
+    look = 'cut',
+    fade = 0,
+    label,
 }) => {
+    const tone = LOOKS[look];
     const svgRef = useRef<SVGSVGElement>(null);
     const coarse = isCoarsePointer();
     const [dragState, setDragState] = useState<{
@@ -277,6 +292,12 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
                 <pattern id="cutStripes" patternUnits="userSpaceOnUse" width="8" height="8" patternTransform="rotate(45)">
                     <line x1="0" y1="0" x2="0" y2="8" stroke="rgba(239,68,68,0.3)" strokeWidth="4" />
                 </pattern>
+                {(['in', 'out'] as const).map(way => (
+                    <linearGradient key={way} id={`normalizeFade-${way}`} x1={way === 'in' ? '0%' : '100%'} x2={way === 'in' ? '100%' : '0%'} y1="0%" y2="0%">
+                        <stop offset="0%" stopColor={tone.tint} stopOpacity="0" />
+                        <stop offset="100%" stopColor={tone.tint} />
+                    </linearGradient>
+                ))}
             </defs>
 
             {hoveredSlice && (
@@ -313,17 +334,20 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
                 const x = timeToX(region.start);
                 const w = timeToX(region.end) - x;
                 const isSelected = region.selected;
+                const edgeColor = isSelected ? tone.selectedEdge : tone.edge;
+                // The tint follows the gain: it rises over the fade in and drops over the fade out.
+                const fadePx = look === 'normalize' ? Math.min(timeToX(fade), w / 2) : 0;
 
                 return (
                     <g key={region.id} style={pickSlices ? { pointerEvents: 'none' } : undefined}>
-                        {/* Cut region background */}
+                        {/* Region background */}
                         <rect
                             x={x}
                             y={0}
                             width={Math.max(2, w)}
                             height={height}
-                            fill="url(#cutStripes)"
-                            stroke={isSelected ? '#ef4444' : '#dc2626'}
+                            fill={tone.body}
+                            stroke={edgeColor}
                             strokeWidth={isSelected ? 2 : 1}
                             opacity={isSelected ? 0.9 : 0.6}
                             style={{ cursor: 'move' }}
@@ -331,15 +355,25 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
                             onClick={(e) => handleRegionClick(e, region.id)}
                         />
 
-                        {/* Red overlay */}
                         <rect
-                            x={x}
+                            x={x + fadePx}
                             y={0}
-                            width={Math.max(2, w)}
+                            width={Math.max(2, w - 2 * fadePx)}
                             height={height}
-                            fill="rgba(239,68,68,0.15)"
+                            fill={tone.tint}
                             pointerEvents="none"
                         />
+                        {fadePx > 0 && (['in', 'out'] as const).map(way => (
+                            <rect
+                                key={way}
+                                x={way === 'in' ? x : x + w - fadePx}
+                                y={0}
+                                width={fadePx}
+                                height={height}
+                                fill={`url(#normalizeFade-${way})`}
+                                pointerEvents="none"
+                            />
+                        ))}
 
                         {/* Left edge handle */}
                         <rect
@@ -347,7 +381,7 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
                             y={0}
                             width={6}
                             height={height}
-                            fill={isSelected ? '#ef4444' : '#dc2626'}
+                            fill={edgeColor}
                             opacity={0.8}
                             style={{ cursor: 'ew-resize' }}
                             onPointerDown={(e) => handleEdgeMouseDown(e, region.id, 'start')}
@@ -359,7 +393,7 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
                             y={0}
                             width={6}
                             height={height}
-                            fill={isSelected ? '#ef4444' : '#dc2626'}
+                            fill={edgeColor}
                             opacity={0.8}
                             style={{ cursor: 'ew-resize' }}
                             onPointerDown={(e) => handleEdgeMouseDown(e, region.id, 'end')}
@@ -378,20 +412,19 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
                             />
                         ))}
 
-                        {/* "CUT" label */}
                         {w > 30 && (
                             <text
                                 x={x + w / 2}
                                 y={16}
                                 textAnchor="middle"
-                                fill="#ef4444"
+                                fill={tone.text}
                                 fontSize="10"
                                 fontWeight="bold"
                                 fontFamily="monospace"
                                 letterSpacing="2"
                                 pointerEvents="none"
                             >
-                                ✂ CUT
+                                {label ?? tone.label}
                             </text>
                         )}
 
@@ -401,7 +434,7 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
                                 x={x + w / 2}
                                 y={height - 6}
                                 textAnchor="middle"
-                                fill="rgba(239,68,68,0.7)"
+                                fill={tone.dim}
                                 fontSize="9"
                                 fontFamily="monospace"
                                 pointerEvents="none"

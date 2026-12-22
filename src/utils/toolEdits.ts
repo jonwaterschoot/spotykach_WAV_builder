@@ -2,7 +2,7 @@ import type { AutomationPoint } from '../components/AutomationOverlay';
 import type { CutRegion } from '../components/CutterOverlay';
 import type { PitchRegion } from '../components/PitchOverlay';
 
-/** The unsaved work the editor's undo covers. The other tools' settings (Trim/Fade, EQ, Limiter, Loop) are not in here yet. */
+/** The unsaved work the editor's undo covers. The other tools' settings (Trim/Fade, EQ, Limiter, Loop, Normalize's level) are not in here yet. */
 export interface ToolEdits {
     slicePoints: number[];
     tempo: number | null;
@@ -12,6 +12,10 @@ export interface ToolEdits {
     automationPoints: AutomationPoint[];
     smooth: boolean;
     pitchRegions: PitchRegion[];
+    /** Normalize: the parts to bring to the level. None: the whole file. */
+    normalizeRegions: CutRegion[];
+    /** Seconds. */
+    normalizeFade: number;
 }
 export type ToolEditKey = keyof ToolEdits;
 
@@ -24,6 +28,8 @@ export const EDIT_TOOL = {
     automationPoints: 'automation',
     smooth: 'automation',
     pitchRegions: 'pitch',
+    normalizeRegions: 'normalize',
+    normalizeFade: 'normalize',
 } as const satisfies Record<ToolEditKey, string>;
 
 /** One empty list for all: `useUndoable`'s `rewrite` finds the steps with the same value by identity. */
@@ -39,7 +45,7 @@ export const isEditStep = (a: ToolEdits, b: ToolEdits) => changedEdit(a, b) !== 
 
 /** No unsaved work: the markers and tempo as the file holds them. */
 export const editsInFile = (e: ToolEdits, slicePoints: number[], tempo: number | null): ToolEdits =>
-    ({ ...e, slicePoints, tempo, cutRegions: NONE, automationPoints: NONE, pitchRegions: NONE });
+    ({ ...e, slicePoints, tempo, cutRegions: NONE, automationPoints: NONE, pitchRegions: NONE, normalizeRegions: NONE });
 
 const at = (seconds: number) => `at ${seconds.toFixed(2)} s`;
 
@@ -74,6 +80,8 @@ export function describeEdit(a: ToolEdits, b: ToolEdits): string {
         case 'smooth': return `Smooth curve ${b.smooth ? 'on' : 'off'}`;
         case 'pitchRegions': return describeList(a.pitchRegions, b.pitchRegions, 'pitch', 'pitch parts',
             r => `${r.semitones > 0 ? '+' : ''}${+r.semitones.toFixed(2)} ${at(r.start)}`);
+        case 'normalizeRegions': return describeList(a.normalizeRegions, b.normalizeRegions, 'normalize part', 'normalize parts', r => at(r.start));
+        case 'normalizeFade': return `Set the normalize fade to ${Math.round(b.normalizeFade * 1000)} ms`;
         default: return 'Edit';
     }
 }

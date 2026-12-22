@@ -167,7 +167,7 @@ section('List of actions');
     check(!wrong.length && jumps > 500, `a jump over several steps ends where single steps do (${jumps} jumps)`, wrong[0]);
 }
 {
-    const none = { slicePoints: NONE, tempo: null, cutRegions: NONE, cutCrossfade: 0.01, automationPoints: NONE, smooth: false, pitchRegions: NONE };
+    const none = { slicePoints: NONE, tempo: null, cutRegions: NONE, cutCrossfade: 0.01, automationPoints: NONE, smooth: false, pitchRegions: NONE, normalizeRegions: NONE, normalizeFade: 0.02 };
     const named = (a, b, want) => { const got = describeEdit({ ...none, ...a }, { ...none, ...b }); check(got === want, want, got); };
     const r = (id, more = {}) => ({ id, start: 1.5, end: 2, selected: false, ...more });
     named({ slicePoints: [1, 2] }, { slicePoints: [1, 2, 2.5] }, 'Add cue point at 2.50 s');
@@ -182,6 +182,8 @@ section('List of actions');
     named({}, { cutCrossfade: 0.025 }, 'Set the crossfade to 25 ms');
     named({ pitchRegions: [r('a', { semitones: 0 })] }, { pitchRegions: [r('a', { semitones: 3 })] }, 'Change pitch +3 at 1.50 s');
     named({}, { smooth: true }, 'Smooth curve on');
+    named({}, { normalizeRegions: [r('a')] }, 'Add normalize part at 1.50 s');
+    named({}, { normalizeFade: 0.25 }, 'Set the normalize fade to 250 ms');
 }
 
 section('Tapes and pool');

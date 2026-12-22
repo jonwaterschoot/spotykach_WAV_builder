@@ -806,6 +806,8 @@ const flatAutomation = (duration: number): AutomationPoint[] => [
 ];
 /** Seconds. Short, so the next slice keeps its attack; enough to avoid a click. */
 const SLICE_CUT_CROSSFADE = 0.002;
+/** Seconds the gain of a normalized part fades over. Enough to avoid a click. */
+const NORMALIZE_FADE = 0.02;
 /** What the view bar's Cues button does next. */
 const CUE_VIEWS: Record<CueView, { next: CueView; title: string }> = {
     full: { next: 'small', title: 'Cue points: lines. Click for small marks' },
@@ -1029,11 +1031,12 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     const [normalizationLevel, setNormalizationLevel] = useState<number>(-1);
     const [hasTrimmed, setHasTrimmed] = useState(false);
 
-    // Unsaved edits of the Slicer, Cutter, Automation and Pitch, with their undo
+    // Unsaved edits of the Slicer, Cutter, Automation, Pitch and Normalize, with their undo
     const edits = useUndoable<ToolEdits>(() => ({
         slicePoints: NONE, tempo: null, cutRegions: NONE, cutCrossfade: 0.01, automationPoints: NONE, smooth: false, pitchRegions: NONE,
+        normalizeRegions: NONE, normalizeFade: NORMALIZE_FADE,
     }), { isStep: isEditStep });
-    const { slicePoints, tempo, cutRegions, cutCrossfade, automationPoints, smooth, pitchRegions } = edits.value;
+    const { slicePoints, tempo, cutRegions, cutCrossfade, automationPoints, smooth, pitchRegions, normalizeRegions, normalizeFade } = edits.value;
     const gesture = useGesture();
     /** The user's change to a tool: a step to undo. Everything one drag or click changes is one step. */
     const editTool = <K extends ToolEditKey>(key: K, value: ToolEdits[K] | ((now: ToolEdits[K]) => ToolEdits[K])) =>
@@ -1132,9 +1135,8 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     const [hasTrimInteracted, setHasTrimInteracted] = useState(false);
 
     // Individual Tool Dirty States
-    // NOTE: Normalize and Loop tools use an instant-apply pattern (click Apply → new version created).
-    // They do NOT participate in the cross-tool dirty warning — only tools with pending/unapplied
-    // state (trim, automation, EQ, limiter, pitch, cutter, slicer) are tracked here.
+    // NOTE: Loop uses an instant-apply pattern (click Apply → new version created), and so does
+    // Normalize on the whole file. Neither has unapplied state of its own; Normalize's parts do.
     const isTrimDirty = hasTrimInteracted && (fadeIn > 0 || fadeOut > 0 || regionState.start > 0.01 || regionState.end < ((originalBuffer?.duration || 0) - 0.01));
     const isAutomationDirty = automationPoints.length > 0 && (
         automationPoints.length !== 2 
@@ -1147,6 +1149,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     const isLimiterDirty = limiterThreshold !== -6 || limiterCeiling !== -0.3;
     const isPitchDirty = pitchRegions.some(r => r.semitones !== 0);
     const isCutterDirty = cutRegions.length > 0;
+    const isNormalizeDirty = normalizeRegions.length > 0;
     const isSlicerDirty = slicePoints.length !== (initialSlicePoints?.length || 0) || slicePoints.some((p, i) => Math.abs(p - (initialSlicePoints?.[i] || 0)) > 0.001) || tempo !== initialTempo;
 
     // Calculated Dirty State
@@ -1162,8 +1165,8 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     // Calculated Dirty State
     const isDirty = useMemo(() => {
         if (!originalBuffer) return false;
-        return isTrimDirty || isAutomationDirty || isEqDirty || isLimiterDirty || isPitchDirty || isCutterDirty || isSlicerDirty || isLoopDirty || isMangleDirty;
-    }, [isTrimDirty, isAutomationDirty, isEqDirty, isLimiterDirty, isPitchDirty, isCutterDirty, isSlicerDirty, isLoopDirty, isMangleDirty, originalBuffer]);
+        return isTrimDirty || isAutomationDirty || isEqDirty || isLimiterDirty || isPitchDirty || isCutterDirty || isNormalizeDirty || isSlicerDirty || isLoopDirty || isMangleDirty;
+    }, [isTrimDirty, isAutomationDirty, isEqDirty, isLimiterDirty, isPitchDirty, isCutterDirty, isNormalizeDirty, isSlicerDirty, isLoopDirty, isMangleDirty, originalBuffer]);
 
     // Report Dirty State to Parent — use a ref so that the effect only fires when isDirty changes,
     // regardless of whether the parent provides a new function reference on each render.
@@ -1186,6 +1189,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         else if (activeTool === 'limiter') currentToolIsDirty = isLimiterDirty;
         else if (activeTool === 'pitch') currentToolIsDirty = isPitchDirty;
         else if (activeTool === 'cutter') currentToolIsDirty = isCutterDirty;
+        else if (activeTool === 'normalize') currentToolIsDirty = isNormalizeDirty;
         else if (activeTool === 'slicer') currentToolIsDirty = isSlicerDirty;
         else if (activeTool === 'loop') currentToolIsDirty = isLoopDirty;
         else if (activeTool === 'mangle') currentToolIsDirty = isMangleDirty;
@@ -1298,6 +1302,9 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             case 'cutter':
                 change('cutRegions', NONE);
                 break;
+            case 'normalize':
+                change('normalizeRegions', NONE);
+                break;
             case 'loop':
                 // The trim is inside the loop now, so the trim flag goes with it.
                 setLoopCrossfade(0.2);
@@ -1329,6 +1336,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         setLimiterThreshold(-6);
         setLimiterCeiling(-0.3);
         setNormalizationLevel(-1); // Reset normalize tool state
+        editTool('normalizeRegions', NONE);
         editTool('cutRegions', NONE);
         setLoopCrossfade(0.2);
         setLoopFitTo42(false);
@@ -2779,33 +2787,40 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         });
     };
 
+    /**
+     * The parts drawn on the wave, each to `level`; without parts, the whole file.
+     * Returns when the version is saved: "Apply & Switch" opens the next tool after it,
+     * and this closes the tool. The transport must be stopped first.
+     */
     const handleApplyNormalization = async (level: number = -1) => {
         if (!originalBuffer) return;
-        triggerSafePause(async () => {
-            setIsProcessing(true);
-            try {
-                // Normalize to -1dB
-                const normalized = await audioProcessor.normalize(originalBuffer, level);
-                const meta = { ...(metadata || {}), slicePoints, tempo: tempo || undefined, id: metadata?.id || slot.fileId || uuidv4(), processing: ['normalized'] };
-                const newBlob = await audioProcessor.toWav(normalized, meta);
-                // Normalization is a specific action
-                onSave(newBlob, normalized.duration, `Normalized (${level}dB)`, true, ['normalized']);
-                setHasNormalized(true);
-                setActiveTool(null);
-                showToast(`Normalized to ${level}dB!`, "success");
-            } catch (e) {
-                console.error(e);
-                showToast("Normalization Failed", "error");
-            } finally {
-                setIsProcessing(false);
-            }
-        });
+        const parts = normalizeRegions.map(r => ({ start: r.start, end: r.end }));
+        const what = parts.length ? `${parts.length} part${parts.length === 1 ? '' : 's'} ` : '';
+        setIsProcessing(true);
+        try {
+            const normalized = parts.length
+                ? audioProcessor.normalizeParts(originalBuffer, parts, level, normalizeFade)
+                : await audioProcessor.normalize(originalBuffer, level);
+            const meta = { ...(metadata || {}), slicePoints, tempo: tempo || undefined, id: metadata?.id || slot.fileId || uuidv4(), processing: ['normalized'] };
+            const newBlob = await audioProcessor.toWav(normalized, meta);
+            const detail = parts.length ? `${level}dB, ${Math.round(normalizeFade * 1000)} ms fade` : `${level}dB`;
+            onSave(newBlob, normalized.duration, `Normalized ${what}(${detail})`, true, ['normalized']);
+            if (parts.length) setTool('normalizeRegions', NONE);
+            setHasNormalized(true);
+            setActiveTool(null);
+            showToast(`Normalized ${what}to ${level}dB!`, "success");
+        } catch (e) {
+            console.error(e);
+            showToast("Normalization Failed", "error");
+        } finally {
+            setIsProcessing(false);
+        }
     };
 
 
 
     // Cutter Handlers
-    const pickingSlices = activeTool === 'cutter' && pickSlices && slicePoints.length > 0 && !isPreviewingCut;
+    const pickingSlices = (activeTool === 'cutter' || activeTool === 'normalize') && pickSlices && slicePoints.length > 0 && !isPreviewingCut;
 
     const slicePointsAfterCut = (cuts: Span[], crossfade: number) => !originalBuffer ? [] :
         cutSlicePoints(slicePoints, cutLayout(cuts, originalBuffer.length, originalBuffer.sampleRate, crossfade), originalBuffer.sampleRate);
@@ -3582,6 +3597,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             case 'limiter': await handleApplyLimiter(); break;
             case 'pitch': await handleApplyPitch(); break;
             case 'cutter': await handleApplyCut(); break;
+            case 'normalize': await handleApplyNormalization(normalizationLevel); break;
             case 'slicer': await handleApplySlicer(); break;
             case 'loop': await handleApplyLoop(); break;
             // Without its own case a take fell through to handleSave and the file
@@ -3637,6 +3653,13 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         if (cutRegions.length > 0) {
             const removed = cutRegions.reduce((sum, r) => sum + (r.end - r.start), 0);
             list.push({ tool: 'cutter', detail: `${cutRegions.length} cut${cutRegions.length === 1 ? '' : 's'}, ${removed.toFixed(2)} s removed` });
+        }
+
+        if (normalizeRegions.length > 0) {
+            list.push({
+                tool: 'normalize',
+                detail: `${normalizeRegions.length} part${normalizeRegions.length === 1 ? '' : 's'} to ${normalizationLevel} dB, ${Math.round(normalizeFade * 1000)} ms fade`,
+            });
         }
 
         if (activeTool === 'loop' && originalBuffer) {
@@ -4484,7 +4507,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                     { id: 'slicer', group: 'Edit', label: 'Slicer / Cue', icon: <Scissors size={13} className="rotate-90" />, description: 'Cue points for the card, and cutting slices out', textColor: 'text-red-400', activeColor: 'bg-red-500', hasContent: isSlicerDirty },
                                     { id: 'stereo', group: 'Edit', label: 'Stereo', icon: <ArrowLeftRight size={13} />, description: 'Split or keep one side', textColor: 'text-purple-400', activeColor: 'bg-purple-500', hasContent: false },
                                     { id: 'automation', group: 'Level', label: 'Automation', icon: <Activity size={13} />, description: 'Draw the volume over time', textColor: 'text-orange-400', activeColor: 'bg-orange-500', hasContent: isAutomationDirty },
-                                    { id: 'normalize', group: 'Level', label: 'Normalize', icon: <BarChart2 size={13} />, description: 'Bring the peak to a level', textColor: 'text-synthux-yellow', activeColor: 'bg-synthux-yellow', hasContent: false },
+                                    { id: 'normalize', group: 'Level', label: 'Normalize', icon: <BarChart2 size={13} />, description: 'Bring the peak of the file or its parts to a level', textColor: 'text-synthux-yellow', activeColor: 'bg-synthux-yellow', hasContent: isNormalizeDirty },
                                     { id: 'limiter', group: 'Level', label: 'Limiter', icon: <Sliders size={13} />, description: 'Tame the peaks', textColor: 'text-red-400', activeColor: 'bg-red-500', hasContent: isLimiterDirty },
                                     { id: 'eq', group: 'Tone', label: 'EQ', icon: <BarChart2 size={13} />, description: 'Low, mid and high', textColor: 'text-purple-400', activeColor: 'bg-purple-500', hasContent: isEqDirty },
                                     { id: 'pitch', group: 'Tone', label: 'Pitch', icon: <Music size={13} />, description: 'Shift parts by semitones', textColor: 'text-synthux-blue', activeColor: 'bg-synthux-blue', hasContent: isPitchDirty },
@@ -4642,19 +4665,65 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                 )}
                                             </div>
 
+                                            <div className="flex items-center gap-4 phone:flex-wrap phone:gap-2 bg-black/40 p-1.5 rounded-lg border border-gray-800">
+                                                <div className="flex flex-col gap-0.5 min-w-[4.5rem]">
+                                                    <div className="text-[10px] uppercase font-bold text-gray-500">Parts</div>
+                                                    <div className="text-xs font-bold text-yellow-400">
+                                                        {isNormalizeDirty ? `${normalizeRegions.length} part${normalizeRegions.length === 1 ? '' : 's'}` : 'Whole file'}
+                                                    </div>
+                                                </div>
+                                                <div className={`flex flex-col gap-1 min-w-[6rem] ${isNormalizeDirty ? '' : 'opacity-40'}`}
+                                                    onMouseEnter={() => setHelpText(isNormalizeDirty ? "Gain fade inside each end of a part (DBL-Click to Reset)" : "The fade is for parts. Add one on the wave first")}
+                                                    onMouseLeave={() => setHelpText("")}
+                                                >
+                                                    <div className="flex justify-between items-center text-[10px] uppercase font-bold text-gray-500">
+                                                        <label htmlFor="normalize-fade">Fade</label>
+                                                        <span className="text-yellow-400">{Math.round(normalizeFade * 1000)}ms</span>
+                                                    </div>
+                                                    <input id="normalize-fade" type="range" min="0" max="0.5" step="0.001" value={normalizeFade}
+                                                        disabled={!isNormalizeDirty}
+                                                        onChange={(e) => editTool('normalizeFade', Number(e.target.value))}
+                                                        onDoubleClick={() => editTool('normalizeFade', NORMALIZE_FADE)}
+                                                        className="w-20 h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-yellow-500 disabled:cursor-not-allowed"
+                                                    />
+                                                </div>
+                                                {slicePoints.length > 0 && (
+                                                    <button
+                                                        onClick={() => setPickSlices(!pickSlices)}
+                                                        aria-pressed={pickSlices}
+                                                        className={`flex items-center gap-1.5 px-2 py-1.5 rounded text-[10px] font-bold uppercase transition-colors ${pickSlices ? 'bg-yellow-500 text-black' : 'bg-gray-800 hover:bg-gray-700 text-yellow-400'}`}
+                                                        onMouseEnter={() => setHelpText("Click whole slices to normalize them, instead of drawing parts")}
+                                                        onMouseLeave={() => setHelpText("")}
+                                                    >
+                                                        <Flag size={12} /> Pick slices
+                                                    </button>
+                                                )}
+                                                <div className="text-[9px] text-gray-500 max-w-[120px] leading-tight">
+                                                    {pickingSlices ? 'Click a slice to add it, again to take it out.'
+                                                        : isNormalizeDirty ? 'Drag edges. Delete removes the selected part.'
+                                                            : 'Double-click the wave to add a part. None: the whole file.'}
+                                                </div>
+                                            </div>
+
                                             <div className="h-6 w-px bg-gray-800 phone:hidden"></div>
 
                                             <div className="flex items-center gap-2 phone:flex-wrap">
                                                 <button
-                                                    onClick={() => handleApplyNormalization(normalizationLevel)}
+                                                    onClick={() => triggerSafePause(() => handleApplyNormalization(normalizationLevel))}
                                                     disabled={isProcessing}
                                                     className={`flex items-center gap-2 px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wider transition-colors border ${isProcessing
                                                         ? 'bg-gray-900 border-gray-800 text-gray-600 cursor-not-allowed opacity-50'
                                                         : 'bg-gray-800 hover:bg-gray-700 border-gray-700 text-yellow-400 hover:text-yellow-300 hover:border-yellow-800'
                                                         }`}
                                                 >
-                                                    <BarChart2 size={12} /> Normalize
+                                                    <BarChart2 size={12} /> Normalize{isNormalizeDirty ? ` ${normalizeRegions.length} part${normalizeRegions.length === 1 ? '' : 's'}` : ''}
                                                 </button>
+                                                <button onClick={() => editTool('normalizeRegions', NONE)}
+                                                    disabled={!isNormalizeDirty}
+                                                    className={`flex items-center gap-2 px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wider transition-colors ${!isNormalizeDirty ? 'opacity-50 cursor-not-allowed bg-gray-900 text-gray-600 border border-gray-800' : 'bg-gray-800 hover:bg-red-900/50 text-red-400 border border-transparent hover:border-red-900/30'}`}
+                                                    onMouseEnter={() => setHelpText("Remove the parts: Normalize works on the whole file again")}
+                                                    onMouseLeave={() => setHelpText("")}
+                                                ><RotateCcw size={12} /> Clear parts</button>
                                                 {hasNormalized && (
                                                     <span className="text-[10px] font-bold text-yellow-500/80 uppercase tracking-tight italic bg-yellow-500/5 px-2 py-1 rounded border border-yellow-500/10 whitespace-nowrap">
                                                         Normalization has already been applied
@@ -5890,6 +5959,22 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                             pickSlices={pickingSlices}
                                             snapPoints={slicePoints}
                                             snapToSlices={snapToSlices}
+                                        />
+
+                                        {/* Normalize's parts */}
+                                        <CutterOverlay
+                                            look="normalize"
+                                            regions={normalizeRegions}
+                                            duration={editorDuration}
+                                            width={contentWidth}
+                                            height={waveHeight}
+                                            onRegionsChange={(updated) => editTool('normalizeRegions', updated)}
+                                            active={activeTool === 'normalize'}
+                                            pickSlices={pickingSlices}
+                                            snapPoints={slicePoints}
+                                            snapToSlices={snapToSlices}
+                                            fade={normalizeFade}
+                                            label={`${normalizationLevel} dB`}
                                         />
 
                                         {/* Slicer Overlay */}
