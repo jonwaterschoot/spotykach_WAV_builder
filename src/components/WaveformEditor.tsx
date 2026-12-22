@@ -14,6 +14,7 @@ import { changedEdit, describeEdit, editsInFile, EDIT_TOOL, isEditStep, NONE, ty
 import { useUndoable } from '../utils/useUndoable';
 import { useGesture, useUndoKeys } from '../utils/useUndoKeys';
 import { LoopPlayer } from '../lib/audio/loopPlayer';
+import { ABPlayer } from '../lib/audio/abPlayer';
 import { barSeconds, beatSeconds, bpmFromLength, bpmFromName, estimateTempo, fitTempoToLength, gridMarkers, LOOP_BPM_MAX, LOOP_BPM_MIN, loopWithPreRoll, SYNC_FADES, tidyBpm } from '../lib/audio/loopTempo';
 import { detectHits } from '../mangler/hits';
 import { v4 as uuidv4 } from 'uuid';
@@ -1004,9 +1005,24 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
      * is set *before* the load, because 'ready' can fire before React has committed
      * anything.
      */
+    /*
+     * Denoise's Hear original: the preview and the file play in step on Web Audio while
+     * WaveSurfer, muted, stays the transport. Armed while a Denoise preview is on the wave.
+     */
+    const abRef = useRef<ABPlayer | null>(null);
+    const abArmedRef = useRef(false);
+    /** Back to WaveSurfer's own sound. Any blob loaded into it, or the instance replaced, ends A/B. */
+    const disarmAB = () => {
+        abRef.current?.stop(0);
+        if (!abArmedRef.current) return;
+        abArmedRef.current = false;
+        wavesurfer.current?.setMuted(false);
+    };
+
     const loadPreviewBlob = async (blob: Blob) => {
         if (!wavesurfer.current) return;
         stopLooperForLoad();
+        disarmAB();
         setPreviewLoaded(true);
         await wavesurfer.current.loadBlob(blob);
     };
@@ -1014,6 +1030,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     const loadSourceBlob = async (blob: Blob) => {
         if (!wavesurfer.current) return;
         stopLooperForLoad();
+        disarmAB();
         setPreviewLoaded(false);
         await wavesurfer.current.loadBlob(blob);
     };
@@ -1108,6 +1125,8 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     const [denoiseThreshold, setDenoiseThreshold] = useState(DENOISE_START.thresholdDb);
     /** Preview plays what the gate takes out, instead of what it keeps. */
     const [denoiseHearRemoved, setDenoiseHearRemoved] = useState(false);
+    /** During a preview: the file as it is plays instead, from the same moment (A/B). */
+    const [denoiseHearOriginal, setDenoiseHearOriginal] = useState(false);
     /** The key of the settings the preview on the wave was made with. Null: no Denoise preview. */
     const [denoisePreviewKey, setDenoisePreviewKey] = useState<string | null>(null);
     /** The button waiting for the worker. */
@@ -1504,6 +1523,9 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
      */
     const resetTransportState = useCallback(() => {
         looperRef.current?.stop(0);
+        // A new instance isn't muted: A/B ends with the old one.
+        abRef.current?.stop(0);
+        abArmedRef.current = false;
         if (pauseTimeoutRef.current) {
             clearTimeout(pauseTimeoutRef.current);
             pauseTimeoutRef.current = null;
@@ -1939,8 +1961,14 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                     playbackStartTimeRef.current = performance.now();
                     setIsPlaying(true);
                 }
+                if (abArmedRef.current) void abRef.current?.play(ws.getCurrentTime());
+            });
+            // A click on the wave or a loop's wrap while A/B plays: both takes go on from there.
+            ws.on('seeking', (time) => {
+                if (abArmedRef.current && abRef.current?.isPlaying) void abRef.current.play(time);
             });
             ws.on('pause', () => {
+                abRef.current?.stop();
                 if (!isMounted.current) return;
                 // WaveSurfer handing the transport to the looper (loop switched on
                 // mid-play): the media 'pause' lands after the looper has started.
@@ -1989,6 +2017,8 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             if (rafRef.current) cancelAnimationFrame(rafRef.current);
             looperRef.current?.dispose();
             looperRef.current = null;
+            abRef.current?.dispose();
+            abRef.current = null;
         };
     }, []);
 
@@ -2870,11 +2900,17 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             ? removedPart(Array.from({ length: source.numberOfChannels }, (_, c) => source.getChannelData(c)), kept)
             : kept;
         const meta = { ...(metadata || {}), slicePoints, tempo: tempo || undefined, id: metadata?.id || slot.fileId || uuidv4() };
-        const blob = encodeWAV(bufferOf(channels, source.sampleRate), meta);
+        const preview = bufferOf(channels, source.sampleRate);
+        const blob = encodeWAV(preview, meta);
         const from = isPreviewingDenoise ? wavesurfer.current?.getCurrentTime() ?? 0 : 0;
+        setDenoiseHearOriginal(false);
         triggerSafePause(async () => {
             if (!wavesurfer.current) return;
             await loadPreviewBlob(blob);
+            // The wave draws the preview, muted. The sound is the A/B player's: the preview, or the file.
+            (abRef.current ??= new ABPlayer()).load([preview, source]);
+            abArmedRef.current = true;
+            wavesurfer.current.setMuted(true);
             if (from > 0) wavesurfer.current.setTime(from);
             wavesurfer.current.play();
         });
@@ -2908,6 +2944,16 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         if (!kept || activeToolRef.current !== 'denoise') return;
         showDenoisePreview(source, kept, denoiseHearRemoved, key);
     };
+
+    /** Hear original on or off, during a preview: a crossfade at once, from the same moment. */
+    const toggleDenoiseHearOriginal = () => {
+        const original = !denoiseHearOriginal;
+        setDenoiseHearOriginal(original);
+        abRef.current?.hear(original ? 1 : 0);
+    };
+    useEffect(() => {
+        if (!isPreviewingDenoise) setDenoiseHearOriginal(false);
+    }, [isPreviewingDenoise]);
 
     /** Hear removed on or off. During a preview it switches what plays, from the same place. */
     const toggleDenoiseHearRemoved = async () => {
@@ -5502,6 +5548,15 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                     onMouseLeave={() => setHelpText("")}
                                                 >
                                                     <Eye size={12} /> Hear removed
+                                                </button>
+                                                <button onClick={toggleDenoiseHearOriginal}
+                                                    disabled={!isPreviewingDenoise || denoiseBusy !== null}
+                                                    aria-pressed={denoiseHearOriginal}
+                                                    className={`flex items-center gap-1.5 px-2 py-1.5 rounded text-[10px] font-bold uppercase transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${denoiseHearOriginal ? 'bg-cyan-500 text-white' : 'bg-gray-800 hover:bg-gray-700 text-cyan-400 disabled:hover:bg-gray-800'}`}
+                                                    onMouseEnter={() => setHelpText(isPreviewingDenoise ? "Switch to the file as it is, at the same moment. Again for Denoise" : "Preview first, then switch between the file as it is and Denoise")}
+                                                    onMouseLeave={() => setHelpText("")}
+                                                >
+                                                    <ArrowLeftRight size={12} /> Hear original
                                                 </button>
                                                 <button onClick={() => triggerSafePause(() => void handleApplyDenoise())}
                                                     disabled={denoiseBusy !== null || denoiseNeedsNoise}
