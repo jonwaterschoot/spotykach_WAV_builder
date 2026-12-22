@@ -48,6 +48,12 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
     - [ ] After Apply the noise parts are still there, and a second Apply turns down what noise is left.
     - [ ] From noise Apply, then a Trim or a Cut: the noise parts are gone, and Denoise is clean. Ctrl+Z back brings them back.
     - [ ] Before any Apply: switch to From noise, mark a part, and Ctrl+Z takes it back.
+  - [ ] Click-test step 4, Hear original, on `feat/denoise-ab`:
+    - [ ] Preview, then Hear original on and off while it plays: no gap, no jump, and the hiss comes and goes.
+    - [ ] A click on the wave with Hear original on: it plays on from there, still the file.
+    - [ ] Pause, then Play: Hear original stays as it was.
+    - [ ] Hear removed, then Hear original: from what is taken out to the file.
+    - [ ] Stop: Hear original is off, and Play plays the file as before.
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
 - [ ] Code health: one item per session, from the list below.

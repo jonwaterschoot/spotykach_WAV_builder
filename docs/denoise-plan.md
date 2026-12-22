@@ -82,7 +82,7 @@ These are the defaults for now. Step 2's click-test checks them on real samples.
   - Mode: **Auto** or **From noise**.
   - With From noise: what is marked ("2 parts, 1.4 s"), or the hint "Double-click the wave to mark a part where only the noise plays."
   - **Amount** and **Threshold**, double-click to reset.
-  - **Preview** and Stop, **Hear removed** (a toggle that plays what the gate takes out), **Apply**, **Reset Tool**.
+  - **Preview** and Stop, **Hear removed** (a toggle that plays what the gate takes out), **Hear original** (step 4), **Apply**, **Reset Tool**.
 - Apply makes a version named "Denoised (Auto, 12 dB, threshold 8 dB)" or "Denoised (1.4 s of noise, 12 dB, threshold 8 dB)", tagged `denoised`. The tag is added to the `processing` type in `types.ts`, `App.tsx` and the editor's `onSave` props.
 - After Apply the tool stays open, like Normalize, for a second pass on the new version. The mode, the sliders and the noise parts stay as they were, so a second From noise pass learns what noise is left in the same parts. Another tool's version clears the noise parts: a Trim or a Cut moves the audio under them.
 - Apply can be awaited: the pause before it is in the Apply button, not inside the apply, so Apply & Switch opens the next tool only after the version is saved. Normalize had this race, and it was fixed this way.
@@ -171,6 +171,21 @@ One branch each, stacked on the one before. Step 1 starts from the top of the cu
    - History's note named Trim/Fade, EQ, Limiter and Loop as the tools it lists once applied. It now names the Denoise settings too (`f2e0b13`).
    - Fixed after the click-test (`9627bdf`): the noise parts stayed on every version that loaded, so after a Trim or a Cut they marked other audio. Now another tool's version clears them, as it clears Normalize's and Pitch's parts. Undo back to the Denoise version brings them back, and Denoise stays clean.
    - Fixed after the click-test (`11f0cb4`): before the first From noise Apply, Ctrl+Z on a noise part stopped with "Undo doesn't cover Denoise settings". The switch to From noise counted as a setting undo doesn't cover. Only the sliders count now.
+
+4. **Hear original** (`feat/denoise-ab`), asked for after the click-test: a live A/B toggle, to switch between Denoise and the file as it is while the preview plays.
+   - [x] `src/lib/audio/abPlayer.ts`: both takes play in step on Web Audio, started on the same context time, and a switch is a 10 ms crossfade between their gains. Loading the other blob into WaveSurfer, as Hear removed does, leaves a gap and restarts the sound.
+   - [x] WaveSurfer stays the transport, muted, and draws the preview. Its play, seeking and pause events start, move and stop the A/B player, so the cursor, clicks on the wave and the play button work as before. Any blob loaded into the wave, or a new instance, ends A/B and unmutes it.
+   - [x] **Hear original** next to Hear removed: off and disabled until a preview plays, and off again after Stop. A new preview starts with Denoise. Hear removed switches Hear original off, so it plays what is taken out.
+   - [x] The README's line.
+   - Click-test:
+     - Preview, then Hear original on and off while it plays: no gap, no jump, and the hiss comes and goes.
+     - A click on the wave with Hear original on: it plays on from there, still the file.
+     - Pause, then Play: Hear original stays as it was.
+     - Hear removed, then Hear original: from what is taken out to the file.
+     - Stop: Hear original is off, and Play plays the file as before.
+
+   **Done on `feat/denoise-ab`** (`d63b8f5`, `f13bdbe`, `c0a1196`), stacked on step 3's branch. Not click-tested. Checked in headless Chrome, with a tap on the page's Web Audio output, on 8 s of steady noise at −30 dBFS with Auto at the defaults. Denoise played at −41.9 dBFS, and the file at −30.0. Six switches half a second apart went the right way each time. The quietest 2.7 ms around them was −42.9 dBFS, the level of Denoise itself, so there was no gap. Also checked: the wave muted during the preview and unmuted after Stop, a click on the wave, Pause and Play, Hear removed, and Play after Stop. Step 2's and step 3's browser checks pass again.
+   - Other tools could use the same player where the length doesn't change: EQ, the Limiter and Normalize. The Cutter and the Loop change the length, so A/B there would not line up.
 
 ## Later
 
