@@ -27,6 +27,7 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
   - [ ] Peak with Normalize: limited, then brought up to -1 dB. The version reads "Peak Limited (-6dB, normalized -1dB)".
   - [ ] EQ ▸ Norm: the hint says "Normalize after the EQ".
 - [ ] Denoise in the editor: a spectral gate with Auto and From noise, in three steps. → [denoise-plan.md](docs/denoise-plan.md)
+  - [ ] Step 1, the engine, done on `feat/denoise-engine`: `npm run check:denoise` passes. No UI yet, so it is click-tested with step 2.
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
 - [ ] Code health: one item per session, from the list below.

@@ -20,7 +20,7 @@ Rules:
 
 | What | Where | For |
 |---|---|---|
-| Radix-2 FFT, forward only | [src/mangler/fft.ts](../src/mangler/fft.ts) | Moves to `src/lib/audio/fft.ts` and gets an inverse (conjugate, forward, conjugate, divide by N). The Mangler's hit detector imports it from there. |
+| Radix-2 FFT, forward only | [src/mangler/fft.ts](../src/mangler/fft.ts) | Gets an inverse (conjugate, forward, conjugate, divide by N). It stays in `src/mangler`, and Denoise imports it from there. |
 | A worker and its client | [hits.worker.ts](../src/mangler/hits.worker.ts), [hitsClient.ts](../src/mangler/hitsClient.ts) | The pattern: one worker, started on first use, requests answered in turn, channel data copied and transferred. |
 | Parts on the wave | [CutterOverlay.tsx](../src/components/CutterOverlay.tsx) | A third look, `noise`, for the noise parts. Normalize's parts are the second. |
 | Undoable tool edits | [toolEdits.ts](../src/utils/toolEdits.ts) | `noiseRegions`, with their names in History. |
@@ -40,12 +40,14 @@ Rules:
 ### The noise level of each frequency
 
 - **From noise:** each bin's mean level over the frames whose centre is inside a marked part. All marked parts count together. They must add up to at least 0.25 s (about 23 frames).
-- **Auto:** each bin's 20th percentile over all frames, plus a fixed correction. The correction makes Auto's level match From noise's on pure noise. Step 1's check sets it, for mono and stereo.
+- **Auto:** each bin's 20th percentile over all frames, plus a fixed correction. The correction makes Auto's level match From noise's on pure noise: 4.0 dB for mono and 2.8 dB for stereo. For noise the power of a bin is exponentially distributed, and its 20th percentile is that far under the mean of its dB (in stereo, of the louder of two channels). On 5 s of white noise step 1's check finds Auto within 0.03 dB of From noise, in mono and in stereo. A stereo file with the same audio in both channels counts as mono.
+- Both modes leave out frames of digital silence (under −110 dB), so a sample with silence at its ends still finds its noise. They also leave out the frames at the ends that are partly padding, when the file is longer than a frame.
 
 ### The gate
 
 - A bin stays where its level is more than **Threshold** dB above the noise level. Otherwise it is turned down by **Amount** dB.
-- The mask (1 where a bin stays, 0 where it's turned down) is smoothed over 5 bins (about 120 Hz) and 5 frames (about 50 ms) before use. Without that, single bins flicker on and off and the rest sounds watery. Step 1 tunes the two sizes on test material and writes the values here.
+- The mask (1 where a bin stays, 0 where it's turned down) is smoothed over 5 bins (about 120 Hz) and 5 frames (about 50 ms) before use. Without that, single bins flicker on and off and the rest sounds watery. The weights are triangular.
+- Step 1 tried 0 to 4 bins and frames on each side, at Amount 12 dB, on hiss at −40 dBFS with a hit and a chord. Without smoothing the hiss drops 8.9 dB, with 2 on each side (5 × 5) 10.7 dB, and with more at most 11.2 dB. More costs the hit its attack (−1.1 dB at 5 × 5, −1.9 dB at 5 bins × 9 frames) and the chord its level (−0.3 dB at 5 × 5, −0.75 dB at 9 bins × 5 frames). So 5 bins and 5 frames.
 - The gain of a bin is `floor + (1 − floor) × mask`, with `floor = 10^(−Amount / 20)`.
 - **Hear removed** plays the input minus the output, worked out on the samples, with no second pass.
 
@@ -53,7 +55,9 @@ Rules:
 
 Two passes, because the spectra of 42 s of stereo would take about 64 MB to keep. Pass 1 measures the levels, with one FFT per frame. Pass 2 applies the mask, with one FFT and one inverse per frame. The levels, and then the mask in their place, fill one `Float32Array` of frames × 1025 bins: 16 MB for 42 s.
 
-Measured Dec 22 on Jon's laptop: the FFTs for 42 s (3,942 frames, 11,826 FFTs of 2048) take 0.9 s with the existing FFT. With the mask and the overlap-add, expect 1 to 2 s per Preview. Step 1 measures the whole run and writes it here.
+Measured Dec 22 on Jon's laptop: the FFTs for 42 s (3,942 frames, 11,826 FFTs of 2048) take 0.9 s with the existing FFT. With the mask and the overlap-add, expect 1 to 2 s per Preview.
+
+Step 1's check, on the same laptop in node: the whole run for 42 s of stereo, both passes, takes 0.6 s.
 
 ### Defaults
 
@@ -101,10 +105,10 @@ These are the defaults for now. Step 2's click-test checks them on real samples.
 One branch each, stacked on the one before. Step 1 starts from the top of the current stack (`docs/denoise-decisions`), which holds the overlay looks from `feat/normalize-parts` that step 3 needs. Each step adds its click-test list to the roadmap, and the changelog entry comes with the release.
 
 1. **The engine** (`feat/denoise-engine`)
-   - [ ] `fft.ts` moves to `src/lib/audio/` and gets `ifft`. `hits.ts` imports it from there, and `npm run check:mangler` still passes.
-   - [ ] `src/lib/audio/denoise.ts`: the transform, the noise level (From noise and Auto), the gate, resynthesis and Hear removed.
-   - [ ] `denoise.worker.ts` and `denoiseClient.ts` in `src/lib/audio/`, after the hit worker.
-   - [ ] `scripts/check-denoise.mjs`, run by `npm run check:denoise`:
+   - [x] `fft.ts` gets `ifft`, and `npm run check:mangler` still passes. It stays in `src/mangler/`: see below.
+   - [x] `src/lib/audio/denoise.ts`: the transform, the noise level (From noise and Auto), the gate, resynthesis and Hear removed.
+   - [x] `denoise.worker.ts` and `denoiseClient.ts` in `src/lib/audio/`, after the hit worker.
+   - [x] `scripts/check-denoise.mjs`, run by `npm run check:denoise`:
      - Amount 0: the output is the input within 1e-6, in mono and stereo, and for a file shorter than one frame.
      - White noise at −40 dBFS, with a 1 kHz sine at −12 dBFS from 0.5 s on. From noise on 0 to 0.5 s, Amount 20 dB: the noise before the sine drops by at least 15 dB, and the sine's level changes by less than 0.5 dB.
      - Auto on the same file: the noise drops by at least 12 dB, and the sine by less than 0.5 dB.
@@ -113,6 +117,13 @@ One branch each, stacked on the one before. Step 1 starts from the top of the cu
      - Silence stays silent, the length doesn't change, and nothing comes out as NaN.
      - It prints how long 42 s of stereo takes.
    - No UI yet, so it is click-tested together with step 2.
+
+   **Done on `feat/denoise-engine`** (`516ffb7`), stacked on `docs/denoise-decisions`. Not click-tested: there is no UI until step 2. `check:denoise` and `check:mangler` pass. Where it went past or short of the step:
+   - `fft.ts` stays in `src/mangler/`. The Mangler's check holds its engine to imports from inside `src/mangler`, so it can become a package ([mangler-v2-plan.md](sample_mangler/mangler-v2-plan.md), Packaging). Moving the FFT out would break that, so Denoise imports it from the Mangler instead.
+   - Hear removed is checked to be the noise within 2 dB of its level, not 1: at Amount 20 dB a tenth of the noise stays, so what is taken out is at best 0.9 dB under it.
+   - The stereo checks start their sines at 0.5 s. A sine held through the whole file is Auto's known limit, and the first try turned it down by 20 dB.
+   - The balance check is two checks: a sine in the left channel only leaves the right silent and the left at its level, and a sine 6 dB louder on the left stays 6 dB louder.
+   - Two errors: "Denoise works on mono and stereo files." for three channels or more, and "No noise to learn from. Mark a part where the noise plays, not silence." when the marked parts are silent.
 
 2. **The tool with Auto** (`feat/denoise-tool`)
    - [ ] The menu entry and the panel as above, with Auto only: From noise is hidden until step 3.
