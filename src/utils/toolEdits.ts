@@ -2,7 +2,7 @@ import type { AutomationPoint } from '../components/AutomationOverlay';
 import type { CutRegion } from '../components/CutterOverlay';
 import type { PitchRegion } from '../components/PitchOverlay';
 
-/** The unsaved work the editor's undo covers. The other tools' settings (Trim/Fade, EQ, Limiter, Loop, Normalize's level) are not in here yet. */
+/** The unsaved work the editor's undo covers. The other tools' settings (Trim/Fade, EQ, Limiter, Loop, Normalize's level, Denoise's mode and sliders) are not in here yet. */
 export interface ToolEdits {
     slicePoints: number[];
     tempo: number | null;
@@ -16,6 +16,8 @@ export interface ToolEdits {
     normalizeRegions: CutRegion[];
     /** Seconds. */
     normalizeFade: number;
+    /** Denoise's From noise: the parts where only the noise plays. */
+    noiseRegions: CutRegion[];
 }
 export type ToolEditKey = keyof ToolEdits;
 
@@ -30,6 +32,7 @@ export const EDIT_TOOL = {
     pitchRegions: 'pitch',
     normalizeRegions: 'normalize',
     normalizeFade: 'normalize',
+    noiseRegions: 'denoise',
 } as const satisfies Record<ToolEditKey, string>;
 
 /** One empty list for all: `useUndoable`'s `rewrite` finds the steps with the same value by identity. */
@@ -43,7 +46,10 @@ export const changedEdit = (a: ToolEdits, b: ToolEdits) =>
     (Object.keys(EDIT_TOOL) as ToolEditKey[]).find(key => a[key] !== b[key] && editText(a[key]) !== editText(b[key]));
 export const isEditStep = (a: ToolEdits, b: ToolEdits) => changedEdit(a, b) !== undefined;
 
-/** No unsaved work: the markers and tempo as the file holds them. */
+/**
+ * No unsaved work: the markers and tempo as the file holds them. The noise parts stay:
+ * Denoise keeps them after an Apply, for a second pass, and the time they mark doesn't move.
+ */
 export const editsInFile = (e: ToolEdits, slicePoints: number[], tempo: number | null): ToolEdits =>
     ({ ...e, slicePoints, tempo, cutRegions: NONE, automationPoints: NONE, pitchRegions: NONE, normalizeRegions: NONE });
 
@@ -82,6 +88,7 @@ export function describeEdit(a: ToolEdits, b: ToolEdits): string {
             r => `${r.semitones > 0 ? '+' : ''}${+r.semitones.toFixed(2)} ${at(r.start)}`);
         case 'normalizeRegions': return describeList(a.normalizeRegions, b.normalizeRegions, 'normalize part', 'normalize parts', r => at(r.start));
         case 'normalizeFade': return `Set the normalize fade to ${Math.round(b.normalizeFade * 1000)} ms`;
+        case 'noiseRegions': return describeList(a.noiseRegions, b.noiseRegions, 'noise part', 'noise parts', r => at(r.start));
         default: return 'Edit';
     }
 }

@@ -22,8 +22,8 @@ interface CutterOverlayProps {
     snapToSlices?: boolean;
     /** A click cuts the slice between two `snapPoints`, or keeps it again. Cuts can't be drawn or dragged meanwhile. */
     pickSlices?: boolean;
-    /** The Cutter's red stripes, or Normalize's parts in yellow. */
-    look?: 'cut' | 'normalize';
+    /** The Cutter's red stripes, Normalize's parts in yellow, or Denoise's noise parts in cyan. */
+    look?: 'cut' | 'normalize' | 'noise';
     /** Normalize: seconds the gain fades over, inside each end of a part. */
     fade?: number;
     /** Over each part. Default: the look's own. */
@@ -33,6 +33,7 @@ interface CutterOverlayProps {
 const LOOKS = {
     cut: { edge: '#dc2626', selectedEdge: '#ef4444', body: 'url(#cutStripes)', tint: 'rgba(239,68,68,0.15)', text: '#ef4444', dim: 'rgba(239,68,68,0.7)', label: '✂ CUT' },
     normalize: { edge: '#ca8a04', selectedEdge: '#eab308', body: 'rgba(234,179,8,0.06)', tint: 'rgba(234,179,8,0.18)', text: '#eab308', dim: 'rgba(234,179,8,0.7)', label: 'NORMALIZE' },
+    noise: { edge: '#0891b2', selectedEdge: '#06b6d4', body: 'rgba(6,182,212,0.06)', tint: 'rgba(6,182,212,0.18)', text: '#22d3ee', dim: 'rgba(34,211,238,0.7)', label: 'NOISE' },
 } as const;
 
 const CutterOverlay: React.FC<CutterOverlayProps> = ({
