@@ -96,9 +96,9 @@ One branch each, stacked on the one before. Each step adds its click-test list t
    - A click on the wave in EQ now selects or deselects a part, as in Normalize, and no longer seeks. The ruler above the wave seeks. Step 3's clicks on the wave need the overlay to seek, since it is on top.
    - *Pick slices* was not checked in the browser: the test file has no slices. It is Normalize's code, and it is on the click-test list.
 3. **Loop over the parts** (`feat/loop-parts`)
-   - [ ] `LoopPlayer`: a list of spans, and two takes with Hear original's crossfade.
-   - [ ] The editor: in Normalize and EQ, Loop gives the looper the parts, and during a preview the preview and the file as its two takes. Clicks on the wave as above.
-   - [ ] The README's Loop line.
+   - [x] `LoopPlayer`: a list of spans, and two takes with Hear original's crossfade.
+   - [x] The editor: in Normalize and EQ, Loop gives the looper the parts, and during a preview the preview and the file as its two takes. Clicks on the wave as above.
+   - [x] The README's Loop line.
    - Click-test:
      - Normalize with two parts, Loop on, Play: only the parts play, in turn, and round again.
      - During Normalize's preview: the same, and Hear original switches while it loops.
@@ -106,6 +106,22 @@ One branch each, stacked on the one before. Each step adds its click-test list t
      - One part: it loops on its own, with no gap at the wrap.
      - Loop off: the whole file plays again.
      - EQ with parts: the same as Normalize.
+     - A part's edge dragged while the parts loop: the loop follows.
+     - Loop off, a click on the wave in Normalize or EQ: the cursor goes there. Dragging a part doesn't move it.
+     - The Loop tool and Trim still loop their selection as before.
+
+   **Done on `feat/loop-parts`** (`b20f49a`, `123c836`, `d12f948`), stacked on step 2's branch. Not click-tested. The new `check:loop-parts` runs the looper on a fake AudioContext, 33 checks: the layout, where a play or a click starts, the schedule and its join fades, the cursor, Hear original, dragged parts, and the selection loop as it was. The other checks pass, `tsc -b` is clean, and `vite build` passes. Checked in headless Chrome with a tap on the page's audio, on 10 s of noise whose level steps every second, −12 dBFS in the first and 2 dB less in each after, so the level says what plays:
+   - Normalize with parts in seconds 2 and 6, Loop, Play: 98.9 % of the time at those two seconds' levels, in turn, seven times. At each join the sound was more than 6 dB down for at most 2.7 ms. The cursor stayed in the parts.
+   - A click between the parts went on from the next part, and a click in a part from there.
+   - Normalize's preview with Loop on: the looper played the preview's parts, 96.5 % at their normalized level. Hear original switched to the file's parts while it looped, and back.
+   - Loop off: the whole file played on past the parts. One part: 100 % at its level, with no dip at the wrap. EQ's parts loop the same way. With Loop off, a click on the wave in EQ moved the cursor. With no tool open, the whole file looped from 9.6 s round to 0 s with no dip.
+   - The checks from step 2 and the denoise plan's A/B and noise parts checks pass again.
+
+   Where it went past or short of the step:
+   - Touching parts play as one, not only overlapping ones, so there is no join fade in the middle of the sound.
+   - A click seeks on a part too, not only between the parts, and with Loop off as well. That answers step 2's note: a click on the wave in Normalize and EQ seeks again. A drag that moves a part or an edge doesn't.
+   - A part dragged while the parts loop: what is scheduled, half a second at most, plays out, and the parts after it follow the new ones. One part's loop points move without a restart. Checked in `check:loop-parts`, not in the browser.
+   - Loop switched on during a Normalize or EQ preview hands over to the looper, and Loop off hands back to the preview on WaveSurfer, where Hear original goes on.
 
 ## Later
 

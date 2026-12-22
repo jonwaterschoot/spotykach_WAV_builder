@@ -16,7 +16,7 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 - [x] Normalize staying open, on `feat/normalize-stays-open`: click-tested. The changelog entry comes with the release.
 - [x] The Limiter's Normalize, on `feat/limiter-normalize`: click-tested. The changelog entry comes with the release.
 - [x] Denoise in the editor, with Auto, From noise and Hear removed, and Hear original in Denoise, Automation, EQ, the Limiter and Normalize: click-tested, steps 1 to 6. The changelog entry comes with the release. → [denoise-plan.md](docs/denoise-plan.md)
-- [ ] EQ on parts, and Loop over the parts. Steps 1 and 2 done on `feat/eq-parts-engine` and `feat/eq-parts`, not click-tested. → [eq-parts-plan.md](docs/eq-parts-plan.md)
+- [ ] EQ on parts, and Loop over the parts. Steps 1 to 3 done on `feat/eq-parts-engine`, `feat/eq-parts` and `feat/loop-parts`, not click-tested. → [eq-parts-plan.md](docs/eq-parts-plan.md)
   - [ ] Click-test step 2, EQ on parts, on `feat/eq-parts`:
     - [ ] Two parts on a hissy loop, High at −12 dB: Preview, and only the parts lose their top. Hear original switches it.
     - [ ] A band at +12 dB: the edges of the parts don't click.
@@ -27,7 +27,16 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
     - [ ] The 10-band window with parts: Preview, Hear original, and Apply on the parts only.
     - [ ] Parts with all bands at 0, then another tool: no question, and the parts are there when EQ opens again.
     - [ ] Reset Tool clears the parts, and Ctrl+Z brings them back.
-    - [ ] A click on the wave in EQ selects a part and no longer seeks, as in Normalize. The ruler seeks. OK?
+  - [ ] Click-test step 3, Loop over the parts, on `feat/loop-parts`:
+    - [ ] Normalize with two parts, Loop on, Play: only the parts play, in turn, and round again.
+    - [ ] During Normalize's preview: the same, and Hear original switches while it loops.
+    - [ ] A click on the wave between the parts: it plays on from the next part. In a part: from there.
+    - [ ] One part: it loops on its own, with no gap at the wrap.
+    - [ ] Loop off: the whole file plays again.
+    - [ ] EQ with parts, and during its preview: the same as Normalize.
+    - [ ] A part's edge dragged while the parts loop: the loop follows.
+    - [ ] Loop off, a click on the wave in Normalize or EQ: the cursor goes there. Dragging a part doesn't move it.
+    - [ ] The Loop tool and Trim still loop their selection as before.
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
 - [ ] Code health: one item per session, from the list below.
