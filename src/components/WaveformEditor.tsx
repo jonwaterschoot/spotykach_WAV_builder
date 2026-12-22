@@ -1959,10 +1959,9 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                 wavesurfer.current.pause();
                 isPausingRef.current = false;
                 setIsPausing(false);
-                if (pauseTimeoutRef.current) {
-                    clearTimeout(pauseTimeoutRef.current);
-                    pauseTimeoutRef.current = null;
-                }
+                // The timer stays: it is `triggerSafePause`'s callback, the load the pause
+                // was for. Cleared here, a Preview pressed during playback only stopped it,
+                // whenever a frame fell between the fade's end and the timer.
                 return;
             }
         }
