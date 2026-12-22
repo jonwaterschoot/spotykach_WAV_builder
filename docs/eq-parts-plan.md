@@ -46,14 +46,12 @@ Rules:
 - **A click on the wave while looping:** inside a part it plays on from there. Outside, from the start of the next part.
 - Without parts, or with Loop off, playback is as it is now.
 
-## Open questions
+## Decisions (Dec 22, 2026)
 
-Each has a recommendation. Answer in the plan or in chat, and the answers move to a Decisions section.
-
-1. **The Loop button, or a toggle of its own?** Recommended: the Loop button. With parts on the wave, Loop loops the parts, as in Trim it loops the selection. A separate *Parts only* toggle could also play the parts once, in turn, with Loop off.
-2. **Outside a preview too?** Recommended: yes. With Normalize or EQ open and parts marked, Loop loops the parts of the file itself, so you hear what you marked before you preview.
-3. **A pause between parts?** Recommended: none, so the parts play like one loop. A short gap would mark where one part ends.
-4. **EQ stays open after Apply?** It closes now, and Normalize and Denoise stay open for a second pass. Recommended: leave EQ as it is for now.
+- **The Loop button, not a toggle of its own.** With parts on the wave, Loop loops the parts, as in Trim it loops the selection.
+- **Outside a preview too.** With Normalize or EQ open and parts marked, Loop loops the parts of the file itself, so you hear what you marked before you preview.
+- **No pause between parts,** so the parts play like one loop.
+- **EQ still closes after Apply,** as it does now. Normalize and Denoise stay open for a second pass, and EQ can follow later.
 
 ## Steps
 
