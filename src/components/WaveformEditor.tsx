@@ -813,6 +813,12 @@ const SLICE_CUT_CROSSFADE = 0.002;
 /** Seconds the effect on a part fades in and out over, inside each end, in Normalize and EQ. Enough to avoid a click. */
 const PART_FADE = 0.02;
 const partCount = (n: number) => `${n} part${n === 1 ? '' : 's'}`;
+/**
+ * Slices the Slicer makes at most, the one from the start included. MIDI CC 20 (Position)
+ * picks a slice with a value from 0 to 127. The device reads up to 255 cue points from a
+ * file, so a file with more still plays, but CC 20 can't pick them all.
+ */
+const MAX_SLICES = 128;
 /** dBFS the Limiter normalizes to after limiting, when its Normalize is on. */
 const LIMITER_NORMALIZE_DB = -1;
 /** Denoise's settings with the noise parts as they are on the wave. */
@@ -6126,7 +6132,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                         ))}
                                                         <div className="flex items-center gap-1 pl-2 ml-1 border-l border-gray-700">
                                                             <ScrubNumber
-                                                                value={customSliceCount} min={1} max={32} width="w-14"
+                                                                value={customSliceCount} min={1} max={MAX_SLICES} width="w-14"
                                                                 onChange={setCustomSliceCount} ariaLabel="Slice count"
                                                                 onHover={(on) => setHelpText(on ? "Number of equal slices: drag or click to type" : "")}
                                                             />
@@ -6156,7 +6162,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                         </select>
                                                         <div className="text-[9px] uppercase font-bold text-gray-600 ml-1">Max</div>
                                                         <ScrubNumber
-                                                            value={detectMaxSlices} min={2} max={255} width="w-16"
+                                                            value={detectMaxSlices} min={2} max={MAX_SLICES} width="w-16"
                                                             onChange={setDetectMaxSlices} ariaLabel="Most slices"
                                                             onHover={(on) => setHelpText(on ? "Most slices to keep: over this, the weakest hits are dropped" : "")}
                                                         />
@@ -6641,7 +6647,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                 duration={editorDuration}
                                                 width={contentWidth}
                                                 height={waveHeight}
-                                                maxSlices={100}
+                                                maxSlices={MAX_SLICES}
                                                 onPointsChange={(points) => editTool('slicePoints', points)}
                                                 active={activeTool === 'slicer'}
                                                 activeSliceIdx={activeSliceIdx}

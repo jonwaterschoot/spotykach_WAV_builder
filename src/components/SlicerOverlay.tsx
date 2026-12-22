@@ -10,6 +10,7 @@ interface SlicerOverlayProps {
     duration: number;
     width: number;
     height: number;
+    /** Slices at most, the one from the start included: one more than the markers. */
     maxSlices: number;
     onPointsChange: (points: number[]) => void;
     active: boolean;
@@ -53,7 +54,7 @@ const SlicerOverlay: React.FC<SlicerOverlayProps> = ({
     // Double-click to add a slice point
     const handleDoubleClick = useCallback((e: React.MouseEvent) => {
         if (!active || isLocked) return;
-        if (points.length >= maxSlices) return;
+        if (points.length + 1 >= maxSlices) return;
         e.preventDefault();
         e.stopPropagation();
         const x = getMouseX(e);
@@ -289,7 +290,7 @@ const SlicerOverlay: React.FC<SlicerOverlayProps> = ({
                 fontFamily="monospace"
                 pointerEvents="none"
             >
-                {sorted.length}/{maxSlices}
+                {sorted.length + 1}/{maxSlices}
             </text>}
 
             {/* The device plays these markers once Cue points is on in config.txt. */}
