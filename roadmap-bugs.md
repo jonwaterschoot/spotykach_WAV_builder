@@ -16,15 +16,7 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
   - [ ] `config.txt` window: the card and USB buttons are one row each, with Done on the right.
   - [ ] Studio at 820 px wide with USB on: the Settings button is on screen. Notes shows only its icon below 1024 px.
   - [ ] Editor on a phone: Undo and Redo are at the end of the zoom row.
-- [ ] Click-test Normalize on parts, on `feat/normalize-parts`. The changelog entry comes with the release.
-  - [ ] No parts: Normalize does the whole file, as before.
-  - [ ] Double-click the wave: a yellow part with the level on it. Drag it and its edges, Delete removes the selected one.
-  - [ ] A quiet and a loud part: after Normalize both peak at the level, and the audio between them is as it was.
-  - [ ] Fade at 0, 20 and 500 ms: the tint follows it, and at 20 ms the edges don't click.
-  - [ ] A sliced file, *Pick slices*: a click adds a slice, a second click takes it out. The button is the Cutter's too, so it stays on between them.
-  - [ ] Ctrl+Z takes back a part and a fade change, and History ▸ Actions names them.
-  - [ ] With parts on the wave: the tool's dot is lit, Save stops on them, and Apply & Switch normalizes and leaves the next tool open.
-  - [ ] After Normalize the parts are gone, and the version reads "Normalized 2 parts (-1dB, 20 ms fade)".
+- [x] Normalize on parts, on `feat/normalize-parts`: click-tested. The changelog entry comes with the release.
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
 - [ ] Code health: one item per session, from the list below.
