@@ -3,6 +3,7 @@ import { X, Disc, Check, Download, HardDrive, FileDown } from 'lucide-react';
 import { Rnd } from 'react-rnd';
 import { ConfigForm } from './ConfigForm';
 import { UsbConfigBar } from './UsbConfigBar';
+import { ROW_BUTTON, ROW_INDENT, ROW_LABEL, ROW_QUIET } from './configRows';
 import { downloadConfig, ensureWritable, readConfigFromCard, writeConfigToCard } from '../utils/configFile';
 import type { ProjectConfig, ProjectSummary } from '../types';
 import { useEscapeKey } from '../shell/escapeStack';
@@ -40,8 +41,6 @@ const startSize = (): { width: number; height: number | 'auto' } => {
  * Config mode (`#/config`) — this component is the Studio container around them,
  * plus the card I/O, which goes through `utils/configFile` for the same reason.
  */
-const FOOT_BUTTON = 'flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg font-bold text-[11px] uppercase tracking-wider transition-all';
-
 export const ConfigModal: React.FC<ConfigModalProps> = ({
     isOpen,
     onClose,
@@ -170,30 +169,30 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                 {/* Footer: a row per way to the device, each with its label in front */}
                 <div className="px-4 py-3 bg-black border-t border-gray-800 space-y-2 shrink-0">
                     <div className="flex flex-wrap items-center gap-2">
-                        <span className="w-16 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-gray-500">
+                        <span className={ROW_LABEL}>
                             <HardDrive size={12} /> {sdHandle ? 'Card' : 'File'}
                         </span>
                         {sdHandle && (
-                            <button onClick={handleReadFromSD} className={`${FOOT_BUTTON} border border-gray-800 bg-black/40 text-gray-300 hover:text-white hover:bg-white/5`}>
+                            <button onClick={handleReadFromSD} className={`${ROW_BUTTON} ${ROW_QUIET}`}>
                                 <FileDown size={14} /> Read
                             </button>
                         )}
-                        <button onClick={handleSaveToSD} className={`${FOOT_BUTTON} bg-synthux-blue text-black hover:brightness-110`}>
+                        <button onClick={handleSaveToSD} className={`${ROW_BUTTON} bg-synthux-blue text-black hover:brightness-110`}>
                             {/* Without a card open the save lands in the work folder, which the
                                 device never reads: the label says so rather than promising the card. */}
                             <HardDrive size={14} strokeWidth={3} /> {sdHandle ? 'Save to card' : 'Save to work folder'}
                         </button>
-                        <button onClick={handleDownloadConfig} className={`${FOOT_BUTTON} bg-gray-800 text-white hover:bg-gray-700`}>
+                        <button onClick={handleDownloadConfig} className={`${ROW_BUTTON} bg-gray-800 text-white hover:bg-gray-700`}>
                             <Download size={14} /> Download
                         </button>
-                        <button onClick={onClose} className={`${FOOT_BUTTON} ml-auto px-5 bg-synthux-yellow text-black hover:brightness-110`}>
+                        <button onClick={onClose} className={`${ROW_BUTTON} ml-auto px-5 bg-synthux-yellow text-black hover:brightness-110`}>
                             <Check size={14} strokeWidth={3} /> Done
                         </button>
                     </div>
 
                     <UsbConfigBar compact config={config} onRead={onChange} onDone={setSaveStatus} />
 
-                    {saveStatus && <p role="status" className="pl-[4.5rem] text-[11px] text-synthux-yellow font-bold">{saveStatus}</p>}
+                    {saveStatus && <p role="status" className={`${ROW_INDENT} text-[11px] text-synthux-yellow font-bold`}>{saveStatus}</p>}
                 </div>
             </div>
         </Rnd>

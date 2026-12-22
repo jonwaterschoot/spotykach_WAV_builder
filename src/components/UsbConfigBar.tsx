@@ -6,6 +6,7 @@ import { USB_FIRMWARE, usbTransferSupported, useUsbTransferEnabled } from '../li
 import { generateConfigText, parseConfigText } from '../utils/configText';
 import type { ProjectConfig } from '../types';
 import { UsbDiagnosticsButton } from './UsbDiagnosticsButton';
+import { ROW_INDENT, ROW_LABEL } from './configRows';
 import { logger } from '../utils/logger';
 
 /**
@@ -159,14 +160,14 @@ export const UsbConfigBar: React.FC<UsbConfigBarProps> = ({ config, onRead, onDo
     if (compact) return (
         <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
-                <span className="w-16 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-gray-500"><Usb size={12} /> USB</span>
+                <span className={ROW_LABEL}><Usb size={12} /> USB</span>
                 {button(<><FileDown size={14} /> Read</>, () => void start('read'))}
                 {button(<><HardDrive size={14} /> Write</>, () => void start('write'), true)}
                 <div className="min-w-0 flex-1 text-[11px]">{status}</div>
                 {actions}
             </div>
             {writtenNote}
-            <UsbDiagnosticsButton className="pl-[4.5rem]" />
+            <UsbDiagnosticsButton className={ROW_INDENT} />
         </div>
     );
 
