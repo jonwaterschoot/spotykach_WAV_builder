@@ -17,6 +17,9 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
   - [ ] Studio at 820 px wide with USB on: the Settings button is on screen. Notes shows only its icon below 1024 px.
   - [ ] Editor on a phone: Undo and Redo are at the end of the zoom row.
 - [x] Normalize on parts, on `feat/normalize-parts`: click-tested. The changelog entry comes with the release.
+- [ ] Click-test Normalize staying open, on `feat/normalize-stays-open`:
+  - [ ] After Normalize the tool is still open, the parts are gone, and a second Normalize (other parts or level) makes one more version.
+  - [ ] Apply & Switch from Normalize opens the next tool. Save stopped on parts, then Apply Normalize: the open tool stays as it was.
 - [ ] News: the cue point modes (Ignore / Snap / Free) with a demo video.
 - [ ] Sample Mangler: the "Later" items and checks on a real phone. → [mangler-v2-plan.md](docs/sample_mangler/mangler-v2-plan.md)
 - [ ] Code health: one item per session, from the list below.
