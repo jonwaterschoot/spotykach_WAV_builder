@@ -639,21 +639,24 @@ const PitchOverlay: React.FC<PitchOverlayProps> = ({
                         {isSelected && !isPreviewing && !dragState?.regionIds.includes(region.id) && (
                             <g
                                 transform={`translate(${x + w / 2 - 10}, 32)`}
-                                className="cursor-pointer transition-all hover:scale-110"
+                                className="cursor-pointer"
                                 onClick={(e) => {
                                     e.stopPropagation();
                                     onRegionsChange(regions.filter(r => r.id !== region.id));
                                 }}
                             >
-                                <rect width="20" height="20" rx="4" fill="#0ea5e9" opacity="0.9" pointerEvents="all" />
-                                <path
-                                    d="M7 8h6M8 8v7a1 1 0 001 1h2a1 1 0 001-1V8M9 6h2"
-                                    stroke="white"
-                                    strokeWidth="1.5"
-                                    strokeLinecap="round"
-                                    fill="none"
-                                    pointerEvents="none"
-                                />
+                                {/* Grows round its own middle. Round the svg's corner, as by default, it slid away from the mouse and back. */}
+                                <g className="transition-transform hover:scale-110" style={{ transformBox: 'fill-box', transformOrigin: 'center' }}>
+                                    <rect width="20" height="20" rx="4" fill="#0ea5e9" opacity="0.9" pointerEvents="all" />
+                                    <path
+                                        d="M7 8h6M8 8v7a1 1 0 001 1h2a1 1 0 001-1V8M9 6h2"
+                                        stroke="white"
+                                        strokeWidth="1.5"
+                                        strokeLinecap="round"
+                                        fill="none"
+                                        pointerEvents="none"
+                                    />
+                                </g>
                             </g>
                         )}
                     </g>
