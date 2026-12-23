@@ -30,6 +30,7 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
     - [ ] Apply: the version is "Pitch (+7 st on 2 parts, -3 st on 1)", or whatever the shifts are.
     - [ ] A click on a picked slice selects it, where the Cutter would take it out. Delete takes it out. OK?
     - [ ] *Pick slices* off: double-click and dragging work as before.
+    - [ ] The bin of a selected part stays still under the mouse, and a click on it removes the part. It shook before.
 
 ## Bugs
 
