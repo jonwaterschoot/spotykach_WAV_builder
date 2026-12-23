@@ -143,16 +143,32 @@ One branch each, stacked on the one before. Each step adds its click-test list t
    - The fade is Normalize's 20 ms, with no slider of its own.
    - Hear original wasn't checked in the browser. It switches between the preview and the file, as before.
 4. **Find quiet and Slice at sounds** (`feat/find-quiet`)
-   - [ ] `quietParts` in `quiet.ts`, and `check:quiet`: the margins, Shortest, quiet at both ends, stereo with sound in one channel only, and where Slice at sounds puts its markers.
-   - [ ] *Find quiet* in the Cutter, its two settings and the noise floor in the hint.
-   - [ ] Sounds in the Slicer's Detect row, with the same two settings.
-   - [ ] The README's Cutter and Slicer lines.
+   - [x] `quietParts` in `quiet.ts`, and `check:quiet`: the margins, Shortest, quiet at both ends, stereo with sound in one channel only, and where Slice at sounds puts its markers.
+   - [x] *Find quiet* in the Cutter, its two settings and the noise floor in the hint.
+   - [x] Sounds in the Slicer's Detect row, with the same two settings.
+   - [x] The README's Cutter and Slicer lines.
    - Click-test:
      - A take of four hits with silence between them: *Find quiet* marks the three gaps and both ends. Apply: the hits play one after the other.
      - A noisy take: Level just over the noise floor finds the gaps, and under it finds none.
      - Ctrl+Z takes back the whole Find.
      - The same take in the Slicer, Detect with Sounds: four slices, each marker on a hit. Then *Find quiet* and Apply in the Cutter: four slices, one marker at each join.
      - Level changed in the Cutter shows the same in the Slicer.
+
+   **Done on `feat/find-quiet`** (`81eb81a`), stacked on step 3's branch. Not click-tested. `check:quiet` has 27 checks and passes, the other checks pass, `tsc -b` is clean, lint has the same problems as before, and `vite build` passes. Checked in headless Chrome on two 4 s takes of four decaying tones at 0.5, 1.5, 2.5 and 3.2 s, one with silence between them and one with white noise at −60 dBFS:
+   - Find quiet on the silent take: five cuts, 0–0.49, 0.854–1.49, 1.854–2.49, 2.852–3.19 and 3.554–4 s, "Found 5 quiet parts, 2.55 s". The floor read "silent". A second Find changed nothing, and Ctrl+Z and Ctrl+Y took back and put back all five in one step. Preview and Apply: 1.4 s, "Cut (5 regions, -2.5s)".
+   - The noisy take: the floor read −60 dBFS. Level −50 and −57 found the same gaps, with longer tails kept at −57. Level −65 found none, and the toast said so.
+   - Level set to −45 in the Cutter read −45 in the Slicer.
+   - Detect with Sounds: markers at 1.50, 2.50 and 3.20 s, "Detected 4 slices". After Save to file, Find quiet and Apply: markers at 0.364, 0.718 and 1.07 s, on the hits, 10 ms after each join.
+   - 5 minutes of stereo with noise: 150 quiet parts in 24 ms, in Node.
+
+   Where it went past or short of the step:
+   - A crossfade longer than 10 ms widens the margin before each sound to the crossfade, and one longer than 50 ms the margin after, so no hit fades in.
+   - Detect's list reads "Hits: Auto", "Hits: Gentle" and so on, then "Sounds", under "Detect:" in place of "Detect hits:".
+   - Shortest goes from 0.1 to 5 s. Under 0.1 s the margins leave nothing to cut between two sounds.
+   - The floor is the quietest 10 % of the file. Once the gaps are cut, that is the tails: the cut take read −52 dBFS. A take with little quiet in it reads high.
+   - A sound is where the level over 10 ms is over Level. A click shorter than that counts only when it lifts the 10 ms over Level.
+   - Level and Shortest aren't kept between sessions, as Detect's settings aren't.
+   - Sounds puts no marker on the first sound, as the first slice starts at 0.
 
 ## Later
 
