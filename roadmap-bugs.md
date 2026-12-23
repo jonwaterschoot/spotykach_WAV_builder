@@ -14,6 +14,7 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 - [ ] Code health: one item per session, from the list below.
 - [ ] Both decks on one MIDI channel: only Deck A responds, as the firmware checks A's channel first (`else if` in `_process_note_on` and `_process_cc`). The manual's MIDI › MIDI Channel section said "You can also specify the same channel for both decks" and now says "Give each deck its own channel: on a shared channel, only Deck A responds." Asked Vlad on PR #32 whether both decks should respond; if so, it's a small firmware change. Waiting on an answer. → [PR #32 comment](https://github.com/Synthux-Academy/Spotykach/pull/32#issuecomment-7970070271)
 - [x] The wave sliding out from under the Slicer's markers on a zoom, on `fix/slicer-zoom-drift`: click-tested. The changelog entry comes with the release.
+- [ ] *Pick slices* in Pitch and Denoise, *Find quiet* in the Cutter and Slice at sounds in the Slicer: the plan, decided Dec 23. Next: step 1, the pitch layout. → [slice-tools-plan.md](docs/slice-tools-plan.md)
 
 ## Bugs
 
@@ -38,7 +39,7 @@ Details and line references: [docs/optimization-plan.md](docs/optimization-plan.
 
 ## Ideas
 
-- **Editor:** stereo tools. Auto-save in place of Save, now that undo and History are there. Where a file came from (its pack, an import, a card) in an info block, in the header or above History.
+- **Editor:** stereo tools. A pitch shift that keeps the timing, next to varispeed ([slice-tools-plan.md](docs/slice-tools-plan.md#later)). Auto-save in place of Save, now that undo and History are there. Where a file came from (its pack, an import, a card) in an info block, in the header or above History.
 - **Audio recording:** a count-in before a take, and the phone checks when a phone is at hand. → [recording-plan.md](docs/recording-plan.md)
 - **SD card:** import only new files. More than one project per card: ask Vlad first, and `'SK'` is hardcoded in 8 files. Project title in `config.txt`: waiting on whether the firmware accepts unknown keys. Prepare (erase) a card.
 - **Backup and projects:** a restore path, a backup reminder, cleanup as presets, remove the library → SD sync button, rename the old mirror states, recent projects and a File menu.
