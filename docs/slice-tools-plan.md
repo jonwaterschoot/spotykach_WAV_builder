@@ -120,14 +120,28 @@ One branch each, stacked on the one before. Each step adds its click-test list t
    - A click on a slice that a part covers in part adds only the stretch that is free, so parts don't overlap.
    - The part's bin works while picking, as Delete does.
 3. **Denoise on slices** (`feat/denoise-slices`)
-   - [ ] The `clean` look, `denoiseRegions` in `ToolEdits` with its names in History, and the panel's *Pick slices*.
-   - [ ] `mixParts` in Preview, Hear removed and Apply. Loop over the picked slices. Apply's name.
-   - [ ] The README's Denoise line.
+   - [x] The `clean` look, `denoiseRegions` in `ToolEdits` with its names in History, and the panel's *Pick slices*.
+   - [x] `mixParts` in Preview, Hear removed and Apply. Loop over the picked slices. Apply's name.
+   - [x] The README's Denoise line.
    - Click-test:
      - A hissy loop, two slices picked: Preview, and the hiss goes only in them. Hear original switches it.
      - Hear removed plays only the picked slices' noise.
      - From noise with picked slices and noise parts on the wave: both work, and Loop loops the picked slices.
      - Apply: "Denoised (…) on 2 slices", and the picked slices are there for a second pass.
+
+   **Done on `feat/denoise-slices`** (`1877bcb`), stacked on step 2's branch. Not click-tested. `check:undo` passes with two new names, the other checks pass, `tsc -b` is clean, lint has the same problems as before, and `vite build` passes. Checked in headless Chrome on 4 s of steady noise at −30 dBFS, sliced in 8, with slices 3 and 6 picked:
+   - Preview: −42.0 dB in slices 3 and 6, 12 dB down as Amount says, and every other slice the file sample for sample.
+   - Hear removed: silence outside the picked slices, −32.5 dB inside them.
+   - Loop: 14 readings of the cursor, all inside slices 3 and 6, in turn.
+   - History named the picks "Add Denoise slice at 1.00 s". Apply made "Denoised (Auto, 12 dB, threshold 8 dB) on 2 slices", the slices stayed, and the file was up to date.
+   - From noise with *Pick slices* off: a double-click marked a noise part. With it on, a click picked slice 8, and the noise part stayed on the wave.
+
+   Where it went past or short of the step:
+   - The button counts the picked slices, "Pick slices: 2", and Apply says "Apply to 2 slices".
+   - `CutterOverlay` got a `shown` prop, so Denoise draws its noise parts and picked slices together, and only the one in use takes clicks.
+   - Denoise's preview starts through the looper when Loop is on, as Normalize's and EQ's do.
+   - The fade is Normalize's 20 ms, with no slider of its own.
+   - Hear original wasn't checked in the browser. It switches between the preview and the file, as before.
 4. **Find quiet and Slice at sounds** (`feat/find-quiet`)
    - [ ] `quietParts` in `quiet.ts`, and `check:quiet`: the margins, Shortest, quiet at both ends, stereo with sound in one channel only, and where Slice at sounds puts its markers.
    - [ ] *Find quiet* in the Cutter, its two settings and the noise floor in the hint.
