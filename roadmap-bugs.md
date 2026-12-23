@@ -13,6 +13,11 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 **Other**
 - [ ] Code health: one item per session, from the list below.
 - [ ] Both decks on one MIDI channel: only Deck A responds, as the firmware checks A's channel first (`else if` in `_process_note_on` and `_process_cc`). The manual's MIDI › MIDI Channel section said "You can also specify the same channel for both decks" and now says "Give each deck its own channel: on a shared channel, only Deck A responds." Asked Vlad on PR #32 whether both decks should respond; if so, it's a small firmware change. Waiting on an answer. → [PR #32 comment](https://github.com/Synthux-Academy/Spotykach/pull/32#issuecomment-7970070271)
+- [ ] The wave sliding out from under the Slicer's markers on a zoom, fixed on `fix/slicer-zoom-drift`, not click-tested.
+  - [ ] Play a slice near the end, then Ctrl+scroll to zoom in with the mouse near the start: the markers and the red slice stay on their hits.
+  - [ ] The same with the zoom slider, with the playhead off screen.
+  - [ ] Zoom out again, with Ctrl+scroll, − and Fit View: still lined up.
+  - [ ] Cutter, Normalize and EQ: the parts stay on the wave after a zoom too.
 
 ## Bugs
 
