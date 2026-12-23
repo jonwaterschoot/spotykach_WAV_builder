@@ -11,7 +11,7 @@
  * Needs Node 22.18+ / 23.6+ (type stripping). Exits 1 on any failure.
  */
 
-import { pitchLayout, pitchSlicePoints, pitchedParts, renderPitch } from '../src/lib/audio/pitchParts.ts';
+import { pitchLayout, pitchName, pitchSlicePoints, pitchedParts, renderPitch } from '../src/lib/audio/pitchParts.ts';
 
 let failures = 0;
 const check = (ok, label, detail = '') => {
@@ -138,6 +138,14 @@ section('The hits on the markers');
         const quiet = out.subarray(Math.round(moved[0] * SR) - 960, Math.round(moved[0] * SR) - 48);
         check(quiet.every(v => Math.abs(v) < 1e-4), `${semitones > 0 ? '+' : ''}${semitones} st: nothing of the hit on the part's start sounds 1 ms before its marker`);
     }
+}
+
+section('The version name');
+{
+    const part = (start, semitones) => ({ start, end: start + 0.5, semitones });
+    const name = pitchName([part(2, -2), part(0, 3), part(1, 3), part(3, 0)]);
+    check(name === 'Pitch (+3 st on 2 parts, -2 st on 1)', 'each shift with its count, in the order it first comes', name);
+    check(pitchName([part(0, 12)]) === 'Pitch (+12 st on 1 part)', 'one part', pitchName([part(0, 12)]));
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll passed.');

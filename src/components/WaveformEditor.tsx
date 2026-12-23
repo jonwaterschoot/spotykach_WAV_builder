@@ -7,7 +7,7 @@ import { Rnd } from 'react-rnd';
 import { audioProcessor } from '../lib/audio/audioProcessor';
 import { encodeWAV } from '../lib/audio/wavEncoder';
 import { cutLayout, cutSlicePoints, type Span } from '../lib/audio/cuts';
-import { pitchSlicePoints } from '../lib/audio/pitchParts';
+import { pitchName, pitchSlicePoints } from '../lib/audio/pitchParts';
 import { DENOISE_AMOUNT, DENOISE_THRESHOLD, markedSeconds, MIN_NOISE_SECONDS, removedPart, type DenoiseMode, type DenoiseSettings } from '../lib/audio/denoise';
 import { denoiseBuffer } from '../lib/audio/denoiseClient';
 import { arrived, newHistory, newTrail, stepsBack, stepsForward, type Step } from '../utils/history';
@@ -820,6 +820,8 @@ const partCount = (n: number) => `${n} part${n === 1 ? '' : 's'}`;
  * file, so a file with more still plays, but CC 20 can't pick them all.
  */
 const MAX_SLICES = 128;
+/** The part Pitch opens with, so it has something to shift. */
+const PITCH_SEED = 'pitch-init';
 /** dBFS the Limiter normalizes to after limiting, when its Normalize is on. */
 const LIMITER_NORMALIZE_DB = -1;
 /** Denoise's settings with the noise parts as they are on the wave. */
@@ -1344,13 +1346,23 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         executeToolSwitch(next);
     };
 
-    /** What a tool needs to start from: Automation a flat line, Pitch a region in the middle 15%. */
+    /**
+     * What a tool needs to start from: Automation a flat line, Pitch a region in the middle 15%.
+     * Not while Pitch picks slices: a click on a slice makes the part, and a starting part would cover slices.
+     */
     const seedTool = (tool: ToolId) => {
         const duration = originalBuffer?.duration;
         if (!duration) return;
         if (tool === 'automation') setTool('automationPoints', points => (points.length ? points : flatAutomation(duration)));
-        if (tool === 'pitch') setTool('pitchRegions', list => (list.length ? list
-            : [{ id: 'pitch-init', start: duration * 0.425, end: duration * 0.575, semitones: 0, selected: true }]));
+        if (tool === 'pitch' && !(pickSlices && slicePoints.length > 0)) setTool('pitchRegions', list => (list.length ? list
+            : [{ id: PITCH_SEED, start: duration * 0.425, end: duration * 0.575, semitones: 0, selected: true }]));
+    };
+
+    /** Pick slices in Pitch. Turned on, it takes away the starting part while it is untouched. */
+    const togglePitchPickSlices = () => {
+        const on = !pickSlices;
+        setPickSlices(on);
+        if (on) setTool('pitchRegions', list => list.filter(r => !(r.id === PITCH_SEED && r.semitones === 0)));
     };
 
     const executeToolSwitch = (next: ToolId) => {
@@ -3249,7 +3261,8 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
 
 
     // Cutter Handlers
-    const pickingSlices = (activeTool === 'cutter' || activeTool === 'normalize' || activeTool === 'eq') && pickSlices && slicePoints.length > 0 && !isPreviewingCut;
+    const pickingSlices = pickSlices && slicePoints.length > 0
+        && ((activeTool === 'cutter' && !isPreviewingCut) || activeTool === 'normalize' || activeTool === 'eq' || (activeTool === 'pitch' && !isPreviewing));
 
     const slicePointsAfterCut = (cuts: Span[], crossfade: number) => !originalBuffer ? [] :
         cutSlicePoints(slicePoints, cutLayout(cuts, originalBuffer.length, originalBuffer.sampleRate, crossfade), originalBuffer.sampleRate);
@@ -3557,7 +3570,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
      */
     useEffect(() => {
         if (!isPreviewing) seedTool(activeTool);
-    }, [activeTool, isPreviewing, pitchRegions.length, automationPoints.length, originalBuffer]);
+    }, [activeTool, isPreviewing, pitchRegions.length, automationPoints.length, originalBuffer, pickSlices]);
 
     // Sync pitchSemitones with selected region
     useEffect(() => {
@@ -3684,8 +3697,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             const meta = { ...(metadata || {}), slicePoints: pitchSlicePoints(slicePoints, layout, originalBuffer.sampleRate), tempo: tempo || undefined, id: newId, processing };
             const newBlob = encodeWAV(processed, meta);
 
-            const numRegions = pitchRegions.filter(r => r.semitones !== 0).length;
-            onSave(newBlob, processed.duration, `Pitch Tuning (${numRegions} regions)`, true, processing);
+            onSave(newBlob, processed.duration, pitchName(pitchRegions), true, processing);
 
             setPitchSemitones(0);
             setDetectedPitch(null);
@@ -6237,7 +6249,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                     />
                                                 </div>
                                                 <div className="text-[9px] text-gray-600 max-w-[100px] leading-tight">
-                                                    Shift pitch up/down. Detection uses current region.
+                                                    {pickingSlices ? 'Click a slice to add it. Shift+click selects more.' : 'Shift pitch up/down. Detection uses current region.'}
                                                 </div>
                                             </div>
 
@@ -6251,6 +6263,18 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                 >
                                                     <Maximize2 size={12} /> All
                                                 </button>
+                                                {slicePoints.length > 0 && (
+                                                    <button
+                                                        onClick={togglePitchPickSlices}
+                                                        disabled={isPreviewing}
+                                                        aria-pressed={pickSlices}
+                                                        className={`flex items-center gap-2 px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-40 ${pickSlices ? 'bg-synthux-blue text-white' : 'bg-gray-800 hover:bg-gray-700 text-synthux-blue'}`}
+                                                        onMouseEnter={() => setHelpText("Click whole slices to pitch them, each at its own semitones. Shift+click selects more")}
+                                                        onMouseLeave={() => setHelpText("")}
+                                                    >
+                                                        <Flag size={12} /> Pick slices
+                                                    </button>
+                                                )}
 
                                                 <div className="h-4 w-px bg-gray-700 mx-1 phone:hidden"></div>
 
@@ -6694,6 +6718,8 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                             currentPitch={pitchSemitones}
                                             isPreviewing={isPreviewing && activeTool === 'pitch'}
                                             previewRegions={pitchPreview?.regions}
+                                            snapPoints={slicePoints}
+                                            pickSlices={pickingSlices && activeTool === 'pitch'}
                                         />
 
                                         {/* Limiter Overlay (New) */}

@@ -22,6 +22,13 @@ interface PitchOverlayProps {
     currentPitch: number;
     isPreviewing?: boolean;
     previewRegions?: PitchRegion[];
+    /** Slice points, seconds. */
+    snapPoints?: number[];
+    /**
+     * A click on a slice adds it as a part at `currentPitch`, and a click on a part selects
+     * it. Shift+click keeps the others selected. Parts can't be drawn or dragged meanwhile.
+     */
+    pickSlices?: boolean;
 }
 
 const PitchOverlay: React.FC<PitchOverlayProps> = ({
@@ -34,6 +41,8 @@ const PitchOverlay: React.FC<PitchOverlayProps> = ({
     currentPitch,
     isPreviewing = false,
     previewRegions = [],
+    snapPoints = [],
+    pickSlices = false,
 }) => {
     const svgRef = useRef<SVGSVGElement>(null);
     const [dragState, setDragState] = useState<{
@@ -82,7 +91,35 @@ const PitchOverlay: React.FC<PitchOverlayProps> = ({
         const updated = regions.map(r => ({ ...r, selected: false }));
         updated.push(newRegion);
         onRegionsChange(updated);
-    }, [active, getMouseX, xToTime, duration, regions, onRegionsChange]);
+    }, [active, getMouseX, xToTime, duration, regions, onRegionsChange, currentPitch]);
+
+    const [hovered, setHovered] = useState<number | null>(null); // seconds
+    /** What a click at `time` picks: the part there, or the stretch of its slice no other part covers. */
+    const pickAt = (time: number): { part: PitchRegion } | { start: number; end: number } | null => {
+        const part = regions.find(r => time >= r.start && time < r.end);
+        if (part) return { part };
+        const edges = [0, ...[...snapPoints].sort((a, b) => a - b), duration];
+        const i = edges.findIndex((edge, k) => k > 0 && time < edge);
+        if (i < 1) return null;
+        const start = Math.max(edges[i - 1], ...regions.filter(r => r.end <= time).map(r => r.end));
+        const end = Math.min(edges[i], ...regions.filter(r => r.start > time).map(r => r.start));
+        return end - start > 0.001 ? { start, end } : null;
+    };
+
+    const handlePickSlice = (e: React.MouseEvent) => {
+        const target = pickAt(xToTime(getMouseX(e)));
+        if (!target) return;
+        if ('part' in target) {
+            const id = target.part.id;
+            onRegionsChange(regions.map(r => ({ ...r, selected: r.id === id ? (e.shiftKey ? !r.selected : true) : (e.shiftKey && r.selected) })));
+            return;
+        }
+        onRegionsChange([
+            ...regions.map(r => ({ ...r, selected: e.shiftKey && r.selected })),
+            { id: genId(), start: target.start, end: target.end, semitones: currentPitch, selected: true },
+        ]);
+    };
+    const hoveredPick = pickSlices && hovered !== null ? pickAt(hovered) : null;
 
     // Click to select/deselect
     const handleRegionClick = useCallback((e: React.MouseEvent, regionId: string) => {
@@ -304,17 +341,25 @@ const PitchOverlay: React.FC<PitchOverlayProps> = ({
             className={`absolute inset-0 z-20 ${isPreviewing ? 'pointer-events-none' : ''}`}
             width={width}
             height={height}
-            style={{ pointerEvents: (active && !isPreviewing) ? 'auto' : 'none' }}
-            onClick={handleBackgroundClick}
-            onDoubleClick={handleDoubleClick}
+            style={{ pointerEvents: (active && !isPreviewing) ? 'auto' : 'none', cursor: pickSlices ? 'pointer' : undefined }}
+            onClick={pickSlices ? handlePickSlice : handleBackgroundClick}
+            onDoubleClick={pickSlices ? undefined : handleDoubleClick}
+            onPointerMove={pickSlices ? e => setHovered(xToTime(getMouseX(e))) : undefined}
+            onPointerLeave={() => setHovered(null)}
         >
+            {hoveredPick && !('part' in hoveredPick) && (
+                <rect
+                    x={timeToX(hoveredPick.start)} y={0} width={timeToX(hoveredPick.end) - timeToX(hoveredPick.start)} height={height}
+                    fill="rgba(255,255,255,0.08)" pointerEvents="none"
+                />
+            )}
             {displayRegions.map((region) => {
                 const x = timeToX(region.start);
                 const w = timeToX(region.end) - x;
                 const isSelected = region.selected && !isPreviewing;
 
                 return (
-                    <g key={region.id} className={isPreviewing ? 'opacity-60' : ''}>
+                    <g key={region.id} className={isPreviewing ? 'opacity-60' : ''} style={pickSlices ? { pointerEvents: 'none' } : undefined}>
                         {/* Pitch region background */}
                         <rect
                             x={x}

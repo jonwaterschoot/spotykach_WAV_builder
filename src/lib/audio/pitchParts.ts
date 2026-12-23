@@ -94,6 +94,16 @@ export function pitchedParts({ segments }: PitchLayout, sampleRate: number) {
         .map(s => ({ id: s.id as string, start: s.at / sampleRate, end: (s.at + s.length) / sampleRate, semitones: s.semitones }));
 }
 
+/** A version's name: "Pitch (+3 st on 2 parts, -2 st on 1)", each shift in the order it first comes in the file. */
+export function pitchName(parts: readonly PitchPart[]): string {
+    const counts = new Map<number, number>();
+    for (const p of [...parts].sort((a, b) => a.start - b.start)) {
+        if (p.semitones !== 0) counts.set(p.semitones, (counts.get(p.semitones) ?? 0) + 1);
+    }
+    const shifts = [...counts].map(([st, n], i) => `${st > 0 ? '+' : ''}${st} st on ${n}${i ? '' : n === 1 ? ' part' : ' parts'}`);
+    return `Pitch (${shifts.join(', ')})`;
+}
+
 /** Frames past a shifted segment's ends the resampler reads, so its kernel sees the audio round it and not an edge. */
 const PAD = 64;
 
