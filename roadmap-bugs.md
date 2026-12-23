@@ -14,42 +14,7 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 - [ ] Code health: one item per session, from the list below.
 - [ ] Both decks on one MIDI channel: only Deck A responds, as the firmware checks A's channel first (`else if` in `_process_note_on` and `_process_cc`). The manual's MIDI › MIDI Channel section said "You can also specify the same channel for both decks" and now says "Give each deck its own channel: on a shared channel, only Deck A responds." Asked Vlad on PR #32 whether both decks should respond; if so, it's a small firmware change. Waiting on an answer. → [PR #32 comment](https://github.com/Synthux-Academy/Spotykach/pull/32#issuecomment-7970070271)
 - [x] The wave sliding out from under the Slicer's markers on a zoom, on `fix/slicer-zoom-drift`: click-tested. The changelog entry comes with the release.
-- [ ] *Pick slices* in Pitch and Denoise, *Find quiet* in the Cutter and Slice at sounds in the Slicer. Steps 1 to 4 done on `feat/pitch-layout`, `feat/pitch-slices`, `feat/denoise-slices` and `feat/find-quiet`, step 4 not click-tested. → [slice-tools-plan.md](docs/slice-tools-plan.md)
-  - [ ] Click-test step 1, the pitch layout, on `feat/pitch-layout`:
-    - [ ] A sliced drum loop, a part over one slice at +12: Preview, and the markers after it come earlier with the audio, each on its hit. Apply: the markers in the new version are the same.
-    - [ ] A part over two slices at −12: the marker inside it stays on its hit, now twice as far from the part's start.
-    - [ ] The hit at the start of a shifted part, and the one right after the part, keep their attack. The joins don't click.
-    - [ ] The slider moved during a preview: the markers stay where the preview has them.
-    - [ ] The shift now uses the Mangler's resampler: up an octave, the top end sounds cleaner than before, not duller. OK?
-    - [ ] After a Pitch Apply, Normalize no longer says "Normalization has already been applied".
-  - [ ] Click-test step 2, *Pick slices* in Pitch, on `feat/pitch-slices`:
-    - [ ] A sliced loop, Pitch, *Pick slices*: the starting part in the middle goes, and a click on a slice adds it at the slider's value.
-    - [ ] Three slices at +5, then one of them clicked and set to −3: Preview plays each at its own pitch, with the markers on their hits.
-    - [ ] Shift+click two parts and move the slider: both change.
-    - [ ] Delete or the part's bin removes the selected part. Ctrl+Z takes back a pick, and History names it.
-    - [ ] Apply: the version is "Pitch (+7 st on 2 parts, -3 st on 1)", or whatever the shifts are.
-    - [ ] A click on a picked slice selects it, where the Cutter would take it out. Delete takes it out. OK?
-    - [ ] *Pick slices* off: double-click and dragging work as before.
-    - [ ] The bin of a selected part stays still under the mouse, and a click on it removes the part. It shook before.
-  - [ ] Click-test step 3, Denoise on picked slices, on `feat/denoise-slices`:
-    - [ ] A sliced loop with hiss, Denoise, *Pick slices*: a click picks a slice, a second click takes it out. The button counts them, and Apply says "Apply to 2 slices".
-    - [ ] Preview: the hiss goes only in the picked slices, with no click at their edges. Hear original switches it.
-    - [ ] Hear removed plays only what is taken out of the picked slices.
-    - [ ] Loop on: only the picked slices play, in turn, also during the preview.
-    - [ ] From noise: with *Pick slices* off a double-click marks noise, with it on a click picks a slice, and both show.
-    - [ ] Apply: "Denoised (…) on 2 slices", the slices stay for a second pass, and the file is up to date.
-    - [ ] Ctrl+Z takes back a pick, and History names it. Reset Tool clears the picks.
-    - [ ] No slices picked: Denoise works on the whole file, as before.
-    - [ ] The CLEAN slices in light cyan and the NOISE parts in dark cyan look different enough. OK?
-  - [ ] Click-test step 4, *Find quiet* and Sounds, on `feat/find-quiet`:
-    - [ ] A take of four hits with silence between them: *Find quiet* marks the three gaps and both ends, 10 ms before each hit and 50 ms after its tail. Apply: the hits play one after the other, with no click at the joins.
-    - [ ] A noisy take: the panel shows the noise floor. Level a few dB over it finds the gaps, and under it finds none.
-    - [ ] Ctrl+Z takes back the whole Find. A second *Find quiet* changes nothing.
-    - [ ] Drawn cuts stay, and a found part that overlaps one joins it.
-    - [ ] The same take in the Slicer, Detect with Sounds: four slices, each marker on a hit. Then *Find quiet* and Apply in the Cutter: four slices, each marker on its hit just after a join.
-    - [ ] Level changed in the Cutter shows the same in the Slicer.
-    - [ ] Crossfade at 30 ms, then *Find quiet*: the hits keep their attack.
-    - [ ] Detect's list reads "Hits: Auto" to "Hits: Aggressive", then "Sounds", under "Detect:". OK?
+- [x] *Pick slices* in Pitch and Denoise, *Find quiet* in the Cutter and Sounds in the Slicer's Detect: click-tested, steps 1 to 4. The changelog entry comes with the release. → [slice-tools-plan.md](docs/slice-tools-plan.md)
 
 ## Bugs
 
