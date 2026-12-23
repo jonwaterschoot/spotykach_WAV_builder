@@ -14,7 +14,7 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 - [ ] Code health: one item per session, from the list below.
 - [ ] Both decks on one MIDI channel: only Deck A responds, as the firmware checks A's channel first (`else if` in `_process_note_on` and `_process_cc`). The manual's MIDI › MIDI Channel section said "You can also specify the same channel for both decks" and now says "Give each deck its own channel: on a shared channel, only Deck A responds." Asked Vlad on PR #32 whether both decks should respond; if so, it's a small firmware change. Waiting on an answer. → [PR #32 comment](https://github.com/Synthux-Academy/Spotykach/pull/32#issuecomment-7970070271)
 - [x] The wave sliding out from under the Slicer's markers on a zoom, on `fix/slicer-zoom-drift`: click-tested. The changelog entry comes with the release.
-- [ ] *Pick slices* in Pitch and Denoise, *Find quiet* in the Cutter and Slice at sounds in the Slicer. Step 1, the pitch layout, done on `feat/pitch-layout`, not click-tested. → [slice-tools-plan.md](docs/slice-tools-plan.md)
+- [ ] *Pick slices* in Pitch and Denoise, *Find quiet* in the Cutter and Slice at sounds in the Slicer. Steps 1 and 2 done on `feat/pitch-layout` and `feat/pitch-slices`, not click-tested. → [slice-tools-plan.md](docs/slice-tools-plan.md)
   - [ ] Click-test step 1, the pitch layout, on `feat/pitch-layout`:
     - [ ] A sliced drum loop, a part over one slice at +12: Preview, and the markers after it come earlier with the audio, each on its hit. Apply: the markers in the new version are the same.
     - [ ] A part over two slices at −12: the marker inside it stays on its hit, now twice as far from the part's start.
@@ -22,6 +22,14 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
     - [ ] The slider moved during a preview: the markers stay where the preview has them.
     - [ ] The shift now uses the Mangler's resampler: up an octave, the top end sounds cleaner than before, not duller. OK?
     - [ ] After a Pitch Apply, Normalize no longer says "Normalization has already been applied".
+  - [ ] Click-test step 2, *Pick slices* in Pitch, on `feat/pitch-slices`:
+    - [ ] A sliced loop, Pitch, *Pick slices*: the starting part in the middle goes, and a click on a slice adds it at the slider's value.
+    - [ ] Three slices at +5, then one of them clicked and set to −3: Preview plays each at its own pitch, with the markers on their hits.
+    - [ ] Shift+click two parts and move the slider: both change.
+    - [ ] Delete or the part's bin removes the selected part. Ctrl+Z takes back a pick, and History names it.
+    - [ ] Apply: the version is "Pitch (+7 st on 2 parts, -3 st on 1)", or whatever the shifts are.
+    - [ ] A click on a picked slice selects it, where the Cutter would take it out. Delete takes it out. OK?
+    - [ ] *Pick slices* off: double-click and dragging work as before.
 
 ## Bugs
 

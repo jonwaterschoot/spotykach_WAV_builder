@@ -101,12 +101,24 @@ One branch each, stacked on the one before. Each step adds its click-test list t
    - The processing tags are one `ProcessingTag` type, in place of four copies of the list.
    - The preview keeps the markers it was made with, since the slider still moves during a preview.
 2. **Pick slices in Pitch** (`feat/pitch-slices`)
-   - [ ] *Pick slices* in the panel and in `PitchOverlay`, Shift+click, and the slider on all selected parts.
-   - [ ] Apply's name, and the README's Pitch line.
+   - [x] *Pick slices* in the panel and in `PitchOverlay`, Shift+click, and the slider on all selected parts.
+   - [x] Apply's name, and the README's Pitch line.
    - Click-test:
      - Three slices picked at +5, then one of them set to −3: Preview plays each at its own pitch.
      - Shift+click two parts and move the slider: both change.
      - Ctrl+Z takes back a pick, and History names it.
+
+   **Done on `feat/pitch-slices`** (`67e52e0`), stacked on step 1's branch. Not click-tested. `check:pitch` passes its 36 checks, two of them for the version name, and the other checks pass. `tsc -b` is clean, lint on `PitchOverlay.tsx` went from 3 problems to 1, an old `hasDragged` warning, and `vite build` passes. Checked in headless Chrome on the drum loop sliced in 8:
+   - *Pick slices* on took the starting part away, and off with no parts brought it back.
+   - Four slices picked at +5, and Delete took the selected one out. A click on a part selected it, and the slider set it to −3. Shift+click selected two, and the slider set both to +7.
+   - History named each pick "Add pitch +5 at 0.50 s", then "Change pitch -3 at 1.50 s" and "Change the pitch parts: 3" for the two together. Ctrl+Z and Ctrl+Shift+Z took the last change back and forth.
+   - Preview and Apply put the markers where the layout does, and the version is "Pitch (+7 st on 2 parts, -3 st on 1)".
+   - *Pick slices* in Normalize and the Cutter still adds a part with a click.
+
+   Where it went past or short of the step:
+   - A click on a picked slice selects it and doesn't take it out, as it does in the Cutter, Normalize and EQ: the slider needs a selected part. Delete or the part's bin takes it out. On the click-test list.
+   - A click on a slice that a part covers in part adds only the stretch that is free, so parts don't overlap.
+   - The part's bin works while picking, as Delete does.
 3. **Denoise on slices** (`feat/denoise-slices`)
    - [ ] The `clean` look, `denoiseRegions` in `ToolEdits` with its names in History, and the panel's *Pick slices*.
    - [ ] `mixParts` in Preview, Hear removed and Apply. Loop over the picked slices. Apply's name.
