@@ -167,7 +167,7 @@ section('List of actions');
     check(!wrong.length && jumps > 500, `a jump over several steps ends where single steps do (${jumps} jumps)`, wrong[0]);
 }
 {
-    const none = { slicePoints: NONE, tempo: null, cutRegions: NONE, cutCrossfade: 0.01, automationPoints: NONE, smooth: false, pitchRegions: NONE, normalizeRegions: NONE, normalizeFade: 0.02, eqRegions: NONE, eqFade: 0.02, noiseRegions: NONE };
+    const none = { slicePoints: NONE, tempo: null, cutRegions: NONE, cutCrossfade: 0.01, automationPoints: NONE, smooth: false, pitchRegions: NONE, normalizeRegions: NONE, normalizeFade: 0.02, eqRegions: NONE, eqFade: 0.02, noiseRegions: NONE, denoiseRegions: NONE };
     const named = (a, b, want) => { const got = describeEdit({ ...none, ...a }, { ...none, ...b }); check(got === want, want, got); };
     const r = (id, more = {}) => ({ id, start: 1.5, end: 2, selected: false, ...more });
     named({ slicePoints: [1, 2] }, { slicePoints: [1, 2, 2.5] }, 'Add cue point at 2.50 s');
@@ -191,6 +191,8 @@ section('List of actions');
     named({}, { noiseRegions: [r('a')] }, 'Add noise part at 1.50 s');
     named({ noiseRegions: [r('a'), r('b', { start: 3 })] }, { noiseRegions: [r('b', { start: 3 })] }, 'Remove noise part at 1.50 s');
     named({ noiseRegions: [r('a')] }, { noiseRegions: NONE }, 'Clear the noise parts');
+    named({}, { denoiseRegions: [r('a')] }, 'Add Denoise slice at 1.50 s');
+    named({ denoiseRegions: [r('a'), r('b', { start: 3 })] }, { denoiseRegions: [r('b', { start: 3 })] }, 'Remove Denoise slice at 1.50 s');
 }
 
 section('Tapes and pool');

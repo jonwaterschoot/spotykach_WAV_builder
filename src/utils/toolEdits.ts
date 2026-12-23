@@ -22,6 +22,8 @@ export interface ToolEdits {
     eqFade: number;
     /** Denoise's From noise: the parts where only the noise plays. */
     noiseRegions: CutRegion[];
+    /** Denoise: the slices it changes. None: the whole file. */
+    denoiseRegions: CutRegion[];
 }
 export type ToolEditKey = keyof ToolEdits;
 
@@ -39,6 +41,7 @@ export const EDIT_TOOL = {
     eqRegions: 'eq',
     eqFade: 'eq',
     noiseRegions: 'denoise',
+    denoiseRegions: 'denoise',
 } as const satisfies Record<ToolEditKey, string>;
 
 /** One empty list for all: `useUndoable`'s `rewrite` finds the steps with the same value by identity. */
@@ -53,12 +56,14 @@ export const changedEdit = (a: ToolEdits, b: ToolEdits) =>
 export const isEditStep = (a: ToolEdits, b: ToolEdits) => changedEdit(a, b) !== undefined;
 
 /**
- * No unsaved work: the markers and tempo as the file holds them. `keepNoise` for the version
- * Denoise's Apply made: its noise parts stay, for a second pass. Any other tool's version can
- * move the audio in time, so the parts would mark other audio.
+ * No unsaved work: the markers and tempo as the file holds them. `keepDenoise` for the version
+ * Denoise's Apply made: its noise parts and picked slices stay, for a second pass. Any other
+ * tool's version can move the audio in time, so the parts would mark other audio.
  */
-export const editsInFile = (e: ToolEdits, slicePoints: number[], tempo: number | null, keepNoise = false): ToolEdits =>
-    ({ ...e, slicePoints, tempo, cutRegions: NONE, automationPoints: NONE, pitchRegions: NONE, normalizeRegions: NONE, eqRegions: NONE, noiseRegions: keepNoise ? e.noiseRegions : NONE });
+export const editsInFile = (e: ToolEdits, slicePoints: number[], tempo: number | null, keepDenoise = false): ToolEdits => ({
+    ...e, slicePoints, tempo, cutRegions: NONE, automationPoints: NONE, pitchRegions: NONE, normalizeRegions: NONE, eqRegions: NONE,
+    noiseRegions: keepDenoise ? e.noiseRegions : NONE, denoiseRegions: keepDenoise ? e.denoiseRegions : NONE,
+});
 
 const at = (seconds: number) => `at ${seconds.toFixed(2)} s`;
 
@@ -98,6 +103,7 @@ export function describeEdit(a: ToolEdits, b: ToolEdits): string {
         case 'eqRegions': return describeList(a.eqRegions, b.eqRegions, 'EQ part', 'EQ parts', r => at(r.start));
         case 'eqFade': return `Set the EQ fade to ${Math.round(b.eqFade * 1000)} ms`;
         case 'noiseRegions': return describeList(a.noiseRegions, b.noiseRegions, 'noise part', 'noise parts', r => at(r.start));
+        case 'denoiseRegions': return describeList(a.denoiseRegions, b.denoiseRegions, 'Denoise slice', 'Denoise slices', r => at(r.start));
         default: return 'Edit';
     }
 }

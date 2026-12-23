@@ -8,6 +8,7 @@ import { audioProcessor } from '../lib/audio/audioProcessor';
 import { encodeWAV } from '../lib/audio/wavEncoder';
 import { cutLayout, cutSlicePoints, type Span } from '../lib/audio/cuts';
 import { pitchName, pitchSlicePoints } from '../lib/audio/pitchParts';
+import { mixParts } from '../lib/audio/normalizeParts';
 import { DENOISE_AMOUNT, DENOISE_THRESHOLD, markedSeconds, MIN_NOISE_SECONDS, removedPart, type DenoiseMode, type DenoiseSettings } from '../lib/audio/denoise';
 import { denoiseBuffer } from '../lib/audio/denoiseClient';
 import { arrived, newHistory, newTrail, stepsBack, stepsForward, type Step } from '../utils/history';
@@ -824,13 +825,26 @@ const MAX_SLICES = 128;
 const PITCH_SEED = 'pitch-init';
 /** dBFS the Limiter normalizes to after limiting, when its Normalize is on. */
 const LIMITER_NORMALIZE_DB = -1;
-/** Denoise's settings with the noise parts as they are on the wave. */
-type DenoiseState = DenoiseSettings & { noise: CutRegion[] };
+/** Denoise's settings with the noise parts and the picked slices as they are on the wave. */
+type DenoiseState = DenoiseSettings & { noise: CutRegion[]; slices: CutRegion[] };
 /** Denoise as it opens. Until the first Apply, its dirty state is measured from here. */
-const DENOISE_START: DenoiseState = { mode: 'auto', amountDb: DENOISE_AMOUNT.start, thresholdDb: DENOISE_THRESHOLD.start, noise: NONE };
-/** Two Denoise settings with the same key give the same audio. The noise parts count in From noise only. */
-const denoiseKey = (s: DenoiseSettings) => JSON.stringify([s.mode, s.amountDb, s.thresholdDb,
-    s.mode === 'noise' ? [...(s.noise ?? [])].sort((a, b) => a.start - b.start).map(p => [p.start, p.end]) : []]);
+const DENOISE_START: DenoiseState = { mode: 'auto', amountDb: DENOISE_AMOUNT.start, thresholdDb: DENOISE_THRESHOLD.start, noise: NONE, slices: NONE };
+const spansKey = (parts: readonly Span[]) => [...parts].sort((a, b) => a.start - b.start).map(p => [p.start, p.end]);
+/** Two Denoise settings with the same key give the same audio from the worker. The noise parts count in From noise only. */
+const denoiseKey = (s: DenoiseSettings) => JSON.stringify([s.mode, s.amountDb, s.thresholdDb, s.mode === 'noise' ? spansKey(s.noise ?? []) : []]);
+/** Two Denoise states with the same key give the same result on the wave: the worker's, and the slices it goes into. */
+const denoiseStateKey = (s: DenoiseState) => JSON.stringify([denoiseKey(s), spansKey(s.slices)]);
+/**
+ * Denoise's result: with slices picked, the denoised file inside them, faded in and out over
+ * PART_FADE inside each end, and the file round them. With none, the denoised file.
+ */
+const denoisedOnSlices = (source: AudioBuffer, kept: Float32Array[], slices: readonly Span[]) => {
+    if (!slices.length) return kept;
+    const mixed = Array.from({ length: source.numberOfChannels }, (_, c) => source.getChannelData(c).slice());
+    mixParts(mixed, kept, slices, source.sampleRate, PART_FADE);
+    return mixed;
+};
+const sliceCount = (n: number) => `${n} slice${n === 1 ? '' : 's'}`;
 /** For the version's name and the Save prompt: "Auto, 12 dB, threshold 8 dB", or "1.4 s of noise, …". */
 const denoiseSummary = (s: DenoiseSettings, duration: number) =>
     `${s.mode === 'noise' ? `${markedSeconds(s.noise ?? [], duration).toFixed(1)} s of noise` : 'Auto'}, ${s.amountDb} dB, threshold ${s.thresholdDb} dB`;
@@ -1115,9 +1129,9 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     // Unsaved edits of the Slicer, Cutter, Automation, Pitch, Normalize, EQ and Denoise, with their undo
     const edits = useUndoable<ToolEdits>(() => ({
         slicePoints: NONE, tempo: null, cutRegions: NONE, cutCrossfade: 0.01, automationPoints: NONE, smooth: false, pitchRegions: NONE,
-        normalizeRegions: NONE, normalizeFade: PART_FADE, eqRegions: NONE, eqFade: PART_FADE, noiseRegions: NONE,
+        normalizeRegions: NONE, normalizeFade: PART_FADE, eqRegions: NONE, eqFade: PART_FADE, noiseRegions: NONE, denoiseRegions: NONE,
     }), { isStep: isEditStep });
-    const { slicePoints, tempo, cutRegions, cutCrossfade, automationPoints, smooth, pitchRegions, normalizeRegions, normalizeFade, eqRegions, eqFade, noiseRegions } = edits.value;
+    const { slicePoints, tempo, cutRegions, cutCrossfade, automationPoints, smooth, pitchRegions, normalizeRegions, normalizeFade, eqRegions, eqFade, noiseRegions, denoiseRegions } = edits.value;
     const gesture = useGesture();
     /** The user's change to a tool: a step to undo. Everything one drag or click changes is one step. */
     const editTool = <K extends ToolEditKey>(key: K, value: ToolEdits[K] | ((now: ToolEdits[K]) => ToolEdits[K])) =>
@@ -1183,31 +1197,33 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     const denoiseAppliedRef = useRef<DenoiseState | null>(null);
     /** The last result, so Hear removed and Apply don't run the worker again for the same file and settings. */
     const denoiseResultRef = useRef<{ key: string; source: AudioBuffer; channels: Float32Array[] } | null>(null);
-    const denoiseNow: DenoiseState = { mode: denoiseMode, amountDb: denoiseAmount, thresholdDb: denoiseThreshold, noise: noiseRegions };
+    const denoiseNow: DenoiseState = { mode: denoiseMode, amountDb: denoiseAmount, thresholdDb: denoiseThreshold, noise: noiseRegions, slices: denoiseRegions };
     const isPreviewingDenoise = denoisePreviewKey !== null;
     const noiseSeconds = markedSeconds(noiseRegions, originalBuffer?.duration ?? 0);
     /** From noise, with too little marked to learn from: Preview and Apply wait. */
     const denoiseNeedsNoise = denoiseMode === 'noise' && noiseSeconds < MIN_NOISE_SECONDS;
-    /** Denoise's settings and noise parts back to the last Apply, or to the defaults and no parts before one. */
+    /** Denoise's settings, noise parts and picked slices back to the last Apply, or to the defaults and none before one. */
     const revertDenoise = (change: typeof setTool) => {
         const base = denoiseAppliedRef.current ?? DENOISE_START;
         setDenoiseMode(base.mode);
         setDenoiseAmount(base.amountDb);
         setDenoiseThreshold(base.thresholdDb);
         change('noiseRegions', base.noise);
+        change('denoiseRegions', base.slices);
     };
-    /** The version Denoise's Apply made: it keeps the noise parts. Every other version loads without them. */
+    /** The version Denoise's Apply made: it keeps the noise parts and picked slices. Every other version loads without them. */
     const noiseVersionRef = useRef<string | null>(null);
     /** Set by Denoise's Apply until its version loads: the version it was made from. */
     const denoiseSavingFromRef = useRef<string | null>(null);
     /**
-     * A version loaded with these noise parts. They count as applied, so Denoise isn't dirty for
-     * them: none after another tool's version, or the ones undo and redo bring back.
+     * A version loaded with these noise parts and picked slices. They count as applied, so Denoise
+     * isn't dirty for them: none after another tool's version, or the ones undo and redo bring back.
      */
-    const settleNoise = (parts: CutRegion[]) => {
+    const settleDenoise = ({ noiseRegions: noise, denoiseRegions: slices }: Pick<ToolEdits, 'noiseRegions' | 'denoiseRegions'>) => {
         const base = denoiseAppliedRef.current;
-        if (!base || base.noise === parts || (!base.noise.length && !parts.length)) return;
-        const next = { ...base, noise: parts };
+        const same = (a: CutRegion[], b: CutRegion[]) => a === b || (!a.length && !b.length);
+        if (!base || (same(base.noise, noise) && same(base.slices, slices))) return;
+        const next = { ...base, noise, slices };
         denoiseAppliedRef.current = next;
         setDenoiseApplied(next);
     };
@@ -1287,7 +1303,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     const isCutterDirty = cutRegions.length > 0;
     const isNormalizeDirty = normalizeRegions.length > 0;
     const denoiseBase = denoiseApplied ?? DENOISE_START;
-    const isDenoiseDirty = denoiseKey(denoiseNow) !== denoiseKey(denoiseBase);
+    const isDenoiseDirty = denoiseStateKey(denoiseNow) !== denoiseStateKey(denoiseBase);
     /**
      * A slider moved: the part of Denoise that undo doesn't cover. Not the mode: From noise is
      * where the noise parts are marked, and undo of a part switches to it anyway.
@@ -1838,10 +1854,10 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         const keepNoise = denoiseSavingFromRef.current !== null || noiseVersionRef.current === loadedVersionId;
         if (trail.restore?.id === loadedVersionId) {
             edits.restore(trail.restore.history);
-            settleNoise(trail.restore.history.present.noiseRegions);
+            settleDenoise(trail.restore.history.present);
         } else {
             edits.reset(e => editsInFile(e, metaSlices, metaTempo, keepNoise));
-            if (!keepNoise) settleNoise(NONE);
+            if (!keepNoise) settleDenoise({ noiseRegions: NONE, denoiseRegions: NONE });
         }
     }, [activeVersionId, loadedVersionId, currentBlob, internalMetadata, metadata?.slicePoints, metadata?.tempo]);
 
@@ -2177,8 +2193,9 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
 
 
 
-    /** Normalize's or EQ's parts while that tool is open: Loop plays only them. */
-    const loopParts: Span[] = (activeTool === 'normalize' ? normalizeRegions : activeTool === 'eq' ? eqRegions : NONE).map(r => ({ start: r.start, end: r.end }));
+    /** Normalize's or EQ's parts, or Denoise's picked slices, while that tool is open: Loop plays only them. */
+    const loopParts: Span[] = (activeTool === 'normalize' ? normalizeRegions : activeTool === 'eq' ? eqRegions : activeTool === 'denoise' ? denoiseRegions : NONE)
+        .map(r => ({ start: r.start, end: r.end }));
     const loopPartsRef = useRef(loopParts);
     loopPartsRef.current = loopParts;
     const loopPartsKey = JSON.stringify(loopParts);
@@ -2227,7 +2244,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         return true;
     };
 
-    /** A Normalize or EQ preview just loaded: with Loop on and parts on the wave, the looper plays them, else WaveSurfer plays. */
+    /** A Normalize, EQ or Denoise preview just loaded: with Loop on and parts on the wave, the looper plays them, else WaveSurfer plays. */
     const playPreview = () => {
         const ws = wavesurfer.current;
         if (!ws) return;
@@ -3029,11 +3046,15 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         }
     };
 
-    /** Loads a Denoise preview and plays it. A preview that replaces another plays on from the same place. */
+    /**
+     * Loads a Denoise preview and plays it, inside the picked slices when there are any. A preview
+     * that replaces another plays on from the same place. `key`: the state it shows.
+     */
     const showDenoisePreview = (source: AudioBuffer, kept: Float32Array[], removed: boolean, key: string) => {
+        const result = denoisedOnSlices(source, kept, denoiseRegions);
         const channels = removed
-            ? removedPart(Array.from({ length: source.numberOfChannels }, (_, c) => source.getChannelData(c)), kept)
-            : kept;
+            ? removedPart(Array.from({ length: source.numberOfChannels }, (_, c) => source.getChannelData(c)), result)
+            : result;
         const meta = { ...(metadata || {}), slicePoints, tempo: tempo || undefined, id: metadata?.id || slot.fileId || uuidv4() };
         const preview = bufferOf(channels, source.sampleRate);
         const blob = encodeWAV(preview, meta);
@@ -3043,7 +3064,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             await loadPreviewBlob(blob);
             armAB(preview, 'denoise');
             if (from > 0) wavesurfer.current.setTime(from);
-            wavesurfer.current.play();
+            playPreview();
         });
         if (previewingVersionId) {
             previewAudio.pause();
@@ -3065,7 +3086,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     /** Preview, or Stop while the preview on the wave has the settings on screen. */
     const handlePreviewDenoise = async () => {
         if (!originalBuffer || !wavesurfer.current || denoiseNeedsNoise) return;
-        const key = denoiseKey(denoiseNow);
+        const key = denoiseStateKey(denoiseNow);
         if (denoisePreviewKey === key) {
             stopDenoisePreview();
             return;
@@ -3084,12 +3105,12 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         const source = originalBuffer;
         const kept = await runDenoise('preview', denoiseNow);
         if (!kept || activeToolRef.current !== 'denoise') return;
-        showDenoisePreview(source, kept, removed, denoiseKey(denoiseNow));
+        showDenoisePreview(source, kept, removed, denoiseStateKey(denoiseNow));
     };
 
     /**
-     * The whole file, denoised, as a new version. The tool stays open with its settings,
-     * for a second pass on the new version. Returns when the version is saved, so
+     * The file denoised, or only its picked slices, as a new version. The tool stays open with
+     * its settings and slices, for a second pass on the new version. Returns when the version is saved, so
      * "Apply & Switch" opens the next tool after it. The transport must be stopped first.
      */
     const handleApplyDenoise = async () => {
@@ -3105,13 +3126,14 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         try {
             const processing: ['denoised'] = ['denoised'];
             const meta = { ...(metadata || {}), slicePoints, tempo: tempo || undefined, id: metadata?.id || slot.fileId || uuidv4(), processing };
-            const buffer = bufferOf(kept, source.sampleRate);
+            const buffer = bufferOf(denoisedOnSlices(source, kept, settings.slices), source.sampleRate);
+            const name = `Denoised (${denoiseSummary(settings, source.duration)})${settings.slices.length ? ` on ${sliceCount(settings.slices.length)}` : ''}`;
             denoiseSavingFromRef.current = loadedVersionId;
-            onSave(encodeWAV(buffer, meta), buffer.duration, `Denoised (${denoiseSummary(settings, source.duration)})`, true, processing);
+            onSave(encodeWAV(buffer, meta), buffer.duration, name, true, processing);
             denoiseAppliedRef.current = settings;
             setDenoiseApplied(settings);
             setDenoisePreviewKey(null);
-            showToast(`Denoised (${denoiseSummary(settings, source.duration)})`, "success");
+            showToast(name, "success");
         } catch (e) {
             console.error(e);
             denoiseSavingFromRef.current = null;
@@ -3126,7 +3148,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         revertDenoise(editTool);
         if (isPreviewingDenoise) stopDenoisePreview();
     };
-    const canResetDenoise = denoiseKey(denoiseNow) !== denoiseKey(DENOISE_START) || denoiseApplied !== null || noiseRegions.length > 0;
+    const canResetDenoise = denoiseStateKey(denoiseNow) !== denoiseStateKey(DENOISE_START) || denoiseApplied !== null || noiseRegions.length > 0;
 
     /** A take from the Mangler tool: it replaces whatever plays in the waveform until applied or discarded. */
     const handleMangleTake = (blob: Blob, duration: number, description: string, cues: number[]) => {
@@ -3262,7 +3284,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
 
     // Cutter Handlers
     const pickingSlices = pickSlices && slicePoints.length > 0
-        && ((activeTool === 'cutter' && !isPreviewingCut) || activeTool === 'normalize' || activeTool === 'eq' || (activeTool === 'pitch' && !isPreviewing));
+        && ((activeTool === 'cutter' && !isPreviewingCut) || activeTool === 'normalize' || activeTool === 'eq' || activeTool === 'denoise' || (activeTool === 'pitch' && !isPreviewing));
 
     const slicePointsAfterCut = (cuts: Span[], crossfade: number) => !originalBuffer ? [] :
         cutSlicePoints(slicePoints, cutLayout(cuts, originalBuffer.length, originalBuffer.sampleRate, crossfade), originalBuffer.sampleRate);
@@ -4112,7 +4134,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             });
         }
 
-        if (isDenoiseDirty) list.push({ tool: 'denoise', detail: denoiseSummary(denoiseNow, originalBuffer?.duration ?? Infinity) });
+        if (isDenoiseDirty) list.push({ tool: 'denoise', detail: denoiseSummary(denoiseNow, originalBuffer?.duration ?? Infinity) + (denoiseRegions.length ? `, on ${sliceCount(denoiseRegions.length)}` : '') });
 
         if (activeTool === 'loop' && originalBuffer) {
             const home = defaultSelection(originalBuffer.duration);
@@ -4231,7 +4253,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             // Without a history: as the file holds them.
             const keepNoise = !history && noiseVersionRef.current === id;
             const next = history ?? newHistory(editsInFile(edits.value, initialSlicePoints, initialTempo, keepNoise));
-            if (!keepNoise) settleNoise(next.present.noiseRegions);
+            if (!keepNoise) settleDenoise(next.present);
             changed = changedEdit(edits.value, next.present);
             // The region's bounds jump: not a reason to clear the note that belongs to it.
             prevPitchRegionsRef.current = next.present.pitchRegions;
@@ -5713,12 +5735,25 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                     onMouseLeave={() => setHelpText("")}
                                                 >From noise</button>
                                             </div>
+                                            {slicePoints.length > 0 && (
+                                                <button
+                                                    onClick={() => setPickSlices(!pickSlices)}
+                                                    aria-pressed={pickSlices}
+                                                    className={`flex items-center gap-1.5 px-2 py-1.5 rounded text-[10px] font-bold uppercase transition-colors ${pickSlices ? 'bg-cyan-500 text-white' : 'bg-gray-800 hover:bg-gray-700 text-cyan-400'}`}
+                                                    onMouseEnter={() => setHelpText("Click whole slices to denoise only them. None picked: the whole file")}
+                                                    onMouseLeave={() => setHelpText("")}
+                                                >
+                                                    <Flag size={12} /> Pick slices{denoiseRegions.length ? `: ${denoiseRegions.length}` : ''}
+                                                </button>
+                                            )}
 
                                             {denoiseMode === 'noise' && (
                                                 <div className="flex flex-col gap-0.5 min-w-[6rem] max-w-[13rem] bg-black/40 px-3 py-1.5 rounded-lg border border-gray-800">
                                                     <div className="text-[10px] uppercase font-bold text-gray-500">Noise</div>
                                                     {noiseRegions.length === 0 ? (
-                                                        <div className="text-[10px] leading-tight text-gray-400">Double-click the wave to mark a part where only the noise plays.</div>
+                                                        <div className="text-[10px] leading-tight text-gray-400">{pickingSlices
+                                                            ? 'Turn Pick slices off to mark a part where only the noise plays.'
+                                                            : 'Double-click the wave to mark a part where only the noise plays.'}</div>
                                                     ) : (
                                                         <>
                                                             <div className="text-xs font-bold text-cyan-400">
@@ -5767,7 +5802,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
 
                                             <div className="flex items-center gap-2 phone:flex-wrap">
                                                 {(() => {
-                                                    const stops = denoisePreviewKey === denoiseKey(denoiseNow);
+                                                    const stops = denoisePreviewKey === denoiseStateKey(denoiseNow);
                                                     return (
                                                         <button onClick={() => void handlePreviewDenoise()}
                                                             disabled={denoiseBusy !== null || (denoiseNeedsNoise && !stops)}
@@ -5793,11 +5828,11 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                 <button onClick={() => triggerSafePause(() => void handleApplyDenoise())}
                                                     disabled={denoiseBusy !== null || denoiseNeedsNoise}
                                                     className={`flex items-center gap-2 px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wider transition-colors border disabled:cursor-wait ${denoiseNeedsNoise ? 'opacity-50 !cursor-not-allowed bg-gray-900 text-gray-600 border-gray-800' : 'bg-gray-800 hover:bg-green-600 text-green-400 hover:text-white border-green-900/50 disabled:hover:bg-gray-800 disabled:hover:text-green-400'}`}
-                                                    onMouseEnter={() => setHelpText(denoiseNeedsNoise ? `Mark at least ${MIN_NOISE_SECONDS} s of noise on the wave first` : "Denoise the whole file & Create Version")}
+                                                    onMouseEnter={() => setHelpText(denoiseNeedsNoise ? `Mark at least ${MIN_NOISE_SECONDS} s of noise on the wave first` : denoiseRegions.length ? "Denoise the picked slices & Create Version" : "Denoise the whole file & Create Version")}
                                                     onMouseLeave={() => setHelpText("")}
                                                 >
                                                     {denoiseBusy === 'apply' ? <RefreshCw size={12} className="animate-spin" /> : <Check size={12} />}
-                                                    {denoiseBusy === 'apply' ? "Working" : "Apply"}
+                                                    {denoiseBusy === 'apply' ? "Working" : `Apply${denoiseRegions.length ? ` to ${sliceCount(denoiseRegions.length)}` : ''}`}
                                                 </button>
                                                 <button onClick={handleResetDenoise}
                                                     disabled={!canResetDenoise || denoiseBusy !== null}
@@ -6652,7 +6687,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                             onSeek={seekEditor}
                                         />
 
-                                        {/* Denoise's noise parts, in From noise */}
+                                        {/* Denoise's noise parts, in From noise. Shown but not drawn while Pick slices is on. */}
                                         <CutterOverlay
                                             look="noise"
                                             regions={noiseRegions}
@@ -6660,9 +6695,25 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                             width={contentWidth}
                                             height={waveHeight}
                                             onRegionsChange={(updated) => editTool('noiseRegions', updated)}
-                                            active={activeTool === 'denoise' && denoiseMode === 'noise'}
+                                            active={activeTool === 'denoise' && denoiseMode === 'noise' && !pickingSlices}
+                                            shown={activeTool === 'denoise' && denoiseMode === 'noise'}
                                             snapPoints={slicePoints}
                                             snapToSlices={snapToSlices}
+                                        />
+
+                                        {/* The slices Denoise cleans: picked while Pick slices is on, shown all the time */}
+                                        <CutterOverlay
+                                            look="clean"
+                                            regions={denoiseRegions}
+                                            duration={editorDuration}
+                                            width={contentWidth}
+                                            height={waveHeight}
+                                            onRegionsChange={(updated) => editTool('denoiseRegions', updated)}
+                                            active={activeTool === 'denoise' && pickingSlices}
+                                            shown={activeTool === 'denoise'}
+                                            pickSlices
+                                            snapPoints={slicePoints}
+                                            fade={PART_FADE}
                                         />
 
                                         {/* Slicer Overlay */}

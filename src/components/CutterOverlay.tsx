@@ -22,8 +22,10 @@ interface CutterOverlayProps {
     snapToSlices?: boolean;
     /** A click cuts the slice between two `snapPoints`, or keeps it again. Cuts can't be drawn or dragged meanwhile. */
     pickSlices?: boolean;
-    /** The Cutter's red stripes, Normalize's parts in yellow, EQ's in purple, or Denoise's noise parts in cyan. */
-    look?: 'cut' | 'normalize' | 'eq' | 'noise';
+    /** The Cutter's red stripes, Normalize's parts in yellow, EQ's in purple, Denoise's noise parts in dark cyan, or the slices it cleans in light cyan. */
+    look?: 'cut' | 'normalize' | 'eq' | 'noise' | 'clean';
+    /** Drawn while not active too, without taking clicks: Denoise shows its noise parts and picked slices together. */
+    shown?: boolean;
     /** Normalize and EQ: seconds the effect fades in and out over, inside each end of a part. */
     fade?: number;
     /** Over each part. Default: the look's own. */
@@ -37,6 +39,7 @@ const LOOKS = {
     normalize: { edge: '#ca8a04', selectedEdge: '#eab308', body: 'rgba(234,179,8,0.06)', tint: 'rgba(234,179,8,0.18)', text: '#eab308', dim: 'rgba(234,179,8,0.7)', label: 'NORMALIZE' },
     eq: { edge: '#9333ea', selectedEdge: '#a855f7', body: 'rgba(168,85,247,0.06)', tint: 'rgba(168,85,247,0.18)', text: '#c084fc', dim: 'rgba(192,132,252,0.7)', label: 'EQ' },
     noise: { edge: '#0891b2', selectedEdge: '#06b6d4', body: 'rgba(6,182,212,0.06)', tint: 'rgba(6,182,212,0.18)', text: '#22d3ee', dim: 'rgba(34,211,238,0.7)', label: 'NOISE' },
+    clean: { edge: '#67e8f9', selectedEdge: '#a5f3fc', body: 'rgba(103,232,249,0.12)', tint: 'rgba(103,232,249,0.24)', text: '#a5f3fc', dim: 'rgba(165,243,252,0.7)', label: 'CLEAN' },
 } as const;
 
 const CutterOverlay: React.FC<CutterOverlayProps> = ({
@@ -51,6 +54,7 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
     snapToSlices = false,
     pickSlices = false,
     look = 'cut',
+    shown = false,
     fade = 0,
     label,
     onSeek,
@@ -291,7 +295,7 @@ const CutterOverlay: React.FC<CutterOverlayProps> = ({
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [active, regions, onRegionsChange]);
 
-    if (!active || width <= 0 || duration <= 0) return null;
+    if ((!active && !shown) || width <= 0 || duration <= 0) return null;
 
     return (
         <svg
