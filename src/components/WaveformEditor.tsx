@@ -1895,6 +1895,12 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                 if (isMounted.current) setCurrentTime(time);
             });
 
+            // A redraw (a zoom, a resize) moves WaveSurfer's own scroll to keep its cursor in
+            // place on screen. The overlays scroll with our container, which keeps the mouse
+            // point or the middle in place instead, and syncs WaveSurfer only on its own scroll
+            // events. Without this the wave slides out from under the markers and slices.
+            ws.on('redrawcomplete', () => handleEditorScroll());
+
             // Disable dragSelection to prevent manual region creation
             const wsRegions = ws.registerPlugin(RegionsPlugin.create());
             regions.current = wsRegions;
