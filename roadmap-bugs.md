@@ -13,8 +13,6 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 **Other**
 - [ ] Code health: one item per session, from the list below.
 - [ ] Both decks on one MIDI channel: only Deck A responds, as the firmware checks A's channel first (`else if` in `_process_note_on` and `_process_cc`). The manual's MIDI › MIDI Channel section said "You can also specify the same channel for both decks" and now says "Give each deck its own channel: on a shared channel, only Deck A responds." Asked Vlad on PR #32 whether both decks should respond; if so, it's a small firmware change. Waiting on an answer. → [PR #32 comment](https://github.com/Synthux-Academy/Spotykach/pull/32#issuecomment-7970070271)
-- [x] The wave sliding out from under the Slicer's markers on a zoom, on `fix/slicer-zoom-drift`: click-tested. The changelog entry comes with the release.
-- [x] *Pick slices* in Pitch and Denoise, *Find quiet* in the Cutter and Sounds in the Slicer's Detect: click-tested, steps 1 to 4. The changelog entry comes with the release. → [slice-tools-plan.md](docs/slice-tools-plan.md)
 
 ## Bugs
 

@@ -1,5 +1,61 @@
 # Changelog
 
+## [4.9.1] - 2026-12-23
+
+Find quiet in the Cutter, Sounds in the Slicer's Detect, and Pick slices in Pitch and
+Denoise. Pitch keeps the slice markers on their hits. The
+[news post](public/news/4.9.0-denoise.md) has the short version, under "Added in 4.9.1".
+
+### Added
+
+- **Find quiet** in the Cutter adds a cut over every part that stays under Level for at
+  least Shortest, the start and the end of the file included. Level goes from -80 to
+  -20 dBFS (-50 to start), Shortest from 0.1 to 5 s (0.2 to start). 10 ms before each sound
+  and 50 ms after it stay, or the crossfade when it is longer, so no hit fades in. A found
+  cut joins the cuts it overlaps, and one Ctrl+Z takes back the whole find. The panel shows
+  the file's noise floor, from its quietest 10 %: for a noisy take, set Level a few dB over
+  it.
+- **Sounds in the Slicer's Detect:** a marker where each sound starts after a quiet part, at
+  most Max slices, with the same Level and Shortest as Find quiet. Over Max, the sounds
+  after the shortest quiet parts go first. A take of separate hits gets one slice per hit,
+  and after Find quiet each marker stays on its hit.
+- **Pick slices in Pitch.** A click on a slice adds it at the slider's semitones, and each
+  picked slice keeps its own. Click a part to select it and move the slider, Shift+click to
+  select more. Delete or the part's bin removes it. Apply names the version by its shifts,
+  "Pitch (+7 st on 2 parts, -3 st on 1)".
+- **Pick slices in Denoise.** Only the picked slices are cleaned, with a 20 ms fade inside
+  each end, and the rest of the file stays as it was. The noise is learned as before, from
+  the whole file or from the noise parts. Hear removed plays what comes out of the slices,
+  and Loop plays only the picked slices, also during a preview. Apply keeps them for a
+  second pass, and undo covers the picks.
+
+### Changed
+
+- **Pitch: the slice markers follow the shift,** in the preview and after Apply. A shift
+  changes a part's length, as on tape, and the markers after it move with the audio. A
+  marker inside the part stays on its hit. Before, the markers stayed where they were, and
+  after Apply they marked other audio.
+- **Pitch: the hit at a join keeps its attack.** The next part fades in over the 20 ms
+  before its start. The parts used to overlap by 20 ms, so every join took 20 ms off the
+  file and faded the hit in. The shift uses the Mangler's resampler in place of the
+  browser's playback rate, with less aliasing going up.
+- **The Slicer's Detect has one list:** "Hits: Auto" to "Hits: Aggressive", then "Sounds".
+  The label was "Detect hits:".
+
+### Fixed
+
+- **Editor: the wave slid out from under the markers after a zoom** with Ctrl+wheel or the
+  zoom slider, with the mouse away from the playhead: 118 px after eight steps. The
+  markers, the selected slice and the parts stay on the wave now.
+- **Normalize said "Normalization has already been applied" after a Pitch Apply.** A Pitch
+  version is tagged `pitched` now.
+- **Pitch: a part that started inside another played the audio they shared twice.** It
+  starts where the other ends now.
+- **Pitch: the bin of a selected part shook under the mouse,** and a click often missed it.
+  It stays still, and a click removes the part.
+
+---
+
 ## [4.9.0] - 2026-12-22
 
 Denoise in the editor, and Hear original for A/B listening during a preview. Normalize and
