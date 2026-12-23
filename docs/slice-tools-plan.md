@@ -74,17 +74,32 @@ Two items from the roadmap, and a third from the answers to them:
 One branch each, stacked on the one before. Each step adds its click-test list to the roadmap, and the changelog entry comes with the release.
 
 1. **The pitch layout** (`feat/pitch-layout`)
-   - [ ] `pitchLayout` and `pitchSlicePoints` in a new `pitchParts.ts`. `applyMultiPitchShift` builds the audio from the layout.
-   - [ ] `check:pitch`, run by `npm run check:pitch`:
+   - [x] `pitchLayout` and `pitchSlicePoints` in a new `pitchParts.ts`. `applyMultiPitchShift` builds the audio from the layout.
+   - [x] `check:pitch`, run by `npm run check:pitch`:
      - The length is the sum of the parts' new lengths.
      - A marker at a part's start lands on the part's first frame, and one inside a part scales with it.
      - Overlapping parts, a part at 0 and a part at the end.
      - No step at the joins larger than the signal's own, on a sine.
-   - [ ] The markers follow in the preview and after Apply. The `pitched` tag, and `applyPitchShiftToRange` gone.
+   - [x] The markers follow in the preview and after Apply. The `pitched` tag, and `applyPitchShiftToRange` gone.
    - Click-test:
      - A sliced drum loop, one drawn part over two slices at +12: Preview, and the marker inside it stays on its hit. Apply: the markers sit on their hits.
      - The hit at the start of a shifted part keeps its attack.
      - After a Pitch Apply, Normalize no longer says "Normalization has already been applied".
+
+   **Done on `feat/pitch-layout`** (`848282f`, `34bb72f`), stacked on `docs/slice-tools-plan`. Not click-tested. `check:pitch` passes its 34 checks, and `check:cuts`, `check:normalize`, `check:undo`, `check:denoise` and `check:loop-parts` pass. `tsc -b` is clean, lint has no new errors, and `vite build` passes. Checked in headless Chrome on a 4 s drum loop sliced in 8, a marker every 0.5 s on a hit:
+   - A part from 1.0 to 1.5 s at +12: the preview's markers at 0.5, 1.0, 1.25, 1.75, 2.25, 2.75 and 3.25 s of 3.75 s, each on its hit, and the same after Apply. The version is "Pitch Tuning (1 regions)", and Normalize no longer says it ran.
+   - At +5 the markers were where the layout puts them, and stayed there when the slider moved during the preview.
+
+   Measured in `check:pitch`:
+   - At +12, −12 and +7 every hit on a marker has its first peak at over 95 % of the hit's level before the shift. The resampler rounds an onset off over a frame or two round its marker, at most −45 dB at −12, and nothing sounds 1 ms before it.
+   - At the joins on a sine, no step is larger than the 400 Hz sine's own. A steady level stays within 0.0001 through every fade.
+   - 60 s of stereo shifts in 0.2 to 0.4 s, in Node.
+
+   Where it went past or short of the step:
+   - The shift uses the Mangler's windowed sinc in place of the browser's playbackRate, so it renders in plain JS and the check runs it under Node. It sounds a little different from before, with less aliasing going up. On the click-test list.
+   - `applyPitchShift` was left with no caller as well, and went with `applyPitchShiftToRange`.
+   - The processing tags are one `ProcessingTag` type, in place of four copies of the list.
+   - The preview keeps the markers it was made with, since the slider still moves during a preview.
 2. **Pick slices in Pitch** (`feat/pitch-slices`)
    - [ ] *Pick slices* in the panel and in `PitchOverlay`, Shift+click, and the slider on all selected parts.
    - [ ] Apply's name, and the README's Pitch line.
