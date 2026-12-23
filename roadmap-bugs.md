@@ -13,6 +13,10 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 **Other**
 - [ ] Code health: one item per session, from the list below.
 - [ ] Both decks on one MIDI channel: only Deck A responds, as the firmware checks A's channel first (`else if` in `_process_note_on` and `_process_cc`). The manual's MIDI › MIDI Channel section said "You can also specify the same channel for both decks" and now says "Give each deck its own channel: on a shared channel, only Deck A responds." Asked Vlad on PR #32 whether both decks should respond; if so, it's a small firmware change. Waiting on an answer. → [PR #32 comment](https://github.com/Synthux-Academy/Spotykach/pull/32#issuecomment-7970070271)
+- [ ] The editor's status line keeping a closed tool's hint, fixed on `fix/tool-close-hint`, not click-tested. It stayed after a tool's X, and after an Apply that closes its tool.
+  - [ ] Open the Slicer and click its X: the status line reads READY, not "Close Slicer / Cue".
+  - [ ] Cutter: draw a cut and Apply: READY, not "Apply Cuts & Create Version". The same with Apply in EQ, the Limiter, Automation and Pitch.
+  - [ ] Hints still show on hover, before and after a tool opens or closes.
 
 ## Bugs
 
@@ -20,7 +24,6 @@ What's in progress, what's broken, and what's next. Finished work goes to [CHANG
 - **Auto-save's recovery copy never comes back with a project folder connected.** Returning to Studio or restoring a session reloads the project from the folder over it, so the setting's promise ("a closed tab or a crash doesn't lose the open project") doesn't hold. Decide: offer to recover when the browser copy is newer than the folder.
 - **Import to pool can't be confirmed in Simple view when a slot differs.** It asks to resolve the conflicts in Advanced, though the card's file goes to the pool and nothing is overwritten (`handleConfirm` in `ExportPreviewModal.tsx`).
 - **Renaming the open project breaks the link to its audio.** The rename copies the folder and deletes the old one, and the open project still reads from the old one: nothing plays, and Save reports missing files until the project is opened again. Seen in a browser test of `renameProject`, not on a real disk. Fix: read the audio from the new folder after the rename (`handleRenameProject` in `App.tsx`).
-- **The editor's status line keeps "Close Slicer / Cue" after the tool is closed with its X.** The X sets the text on hover and clears it when the mouse leaves, but the click removes the X first, so the leave never comes. The text stays until the mouse passes over another button with a hint. Seen with the Slicer's X in a headless browser while making the 4.9.1 screenshot. Every tool closes through the same X. Fix: clear the text in the X's click (the close button in `EditorToolPicker.tsx`).
 - **Never tested:** browsers without `showDirectoryPicker`, `move()` on an SD card, the backup's rollback when the disk fills, and the Project Manager with a card that already has projects. Full list in the archive.
 
 ## Code health
