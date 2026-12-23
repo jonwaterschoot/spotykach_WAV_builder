@@ -1,6 +1,7 @@
 import { cutLayout, type Span } from './cuts';
 import { mixParts, normalizeParts } from './normalizeParts';
 import { encodeWAV } from './wavEncoder';
+import { PITCH_CROSSFADE, pitchLayout, pitchedParts, renderPitch, type PitchLayout, type PitchPart } from './pitchParts';
 
 export class Processor {
     // No context needed for direct buffer manipulation
@@ -517,276 +518,22 @@ export class Processor {
         return { frequency: sr / bestOffset, confidence: bestCorrelation };
     }
 
-    // High quality pitch shifting using Resampling (ASETRATE style)
-    // NOTE: This changes length. For a real DAW pitch shift (preserving length), 
-    // a Phase Vocoder or SOLA would be needed. 
-    // However, for Waveform Editing, "Resample Pitch" is often what's wanted for a vintage feel.
-    // High quality pitch shifting using Resampling (ASETRATE style)
-    // NOTE: This changes length. For a real DAW pitch shift (preserving length), 
-    // a Phase Vocoder or SOLA would be needed. 
-    // However, for Waveform Editing, "Resample Pitch" is often what's wanted for a vintage feel.
-    async applyPitchShift(buffer: AudioBuffer, semitones: number): Promise<AudioBuffer> {
-        const ratio = Math.pow(2, semitones / 12);
-
-        // We resample to standard rate but play at speed, OR we keep rate and resample the data.
-        // To maintain the user's expected duration in the editor (which uses buffer.duration),
-        // we should keep the same sample rate but change the data points.
-
-        const offlineCtx = new OfflineAudioContext(
-            buffer.numberOfChannels,
-            Math.floor(buffer.length / ratio),
-            buffer.sampleRate
-        );
-        const source = offlineCtx.createBufferSource();
-        source.buffer = buffer;
-        source.playbackRate.value = ratio;
-        source.connect(offlineCtx.destination);
-        source.start(0);
-
-        return await offlineCtx.startRendering();
-    }
-
     /**
-     * applyPitchShiftToRange
-     * Resamples a specific range within a buffer and merges it with the original prefix/suffix.
-     * Uses crossfades at boundaries to ensure smooth transitions.
+     * Shifts each part's pitch as on tape: up is shorter, down is longer. The layout says
+     * where every source frame went, for the slice points (`pitchSlicePoints`).
+     * `previewRegions`: the shifted parts where they are in the result.
      */
-    async applyPitchShiftToRange(
-        buffer: AudioBuffer,
-        startSec: number,
-        endSec: number,
-        semitones: number,
-        crossfadeMs: number = 20
-    ): Promise<AudioBuffer> {
-        if (semitones === 0) return buffer;
-        const sr = buffer.sampleRate;
-        const fadeLen = Math.floor((crossfadeMs / 1000) * sr);
-
-        // 1. Extract the segment and resample it
-        const startIdx = Math.floor(startSec * sr);
-        const endIdx = Math.ceil(endSec * sr);
-        const segmentLen = endIdx - startIdx;
-
-        if (segmentLen <= 0) return buffer;
-
-        // Extract segment
-        const segmentBuffer = new AudioBuffer({
-            numberOfChannels: buffer.numberOfChannels,
-            length: segmentLen,
-            sampleRate: sr
-        });
-        for (let c = 0; c < buffer.numberOfChannels; c++) {
-            segmentBuffer.copyToChannel(buffer.getChannelData(c).slice(startIdx, endIdx), c);
-        }
-
-        const resampledSegment = await this.applyPitchShift(segmentBuffer, semitones);
-
-        // 2. Prep boundaries
-        const prefixLen = Math.max(0, startIdx);
-        const suffixStart = Math.min(buffer.length, endIdx);
-        const suffixLen = buffer.length - suffixStart;
-
-        // 3. Assemble final buffer with crossfades
-        // Total length = prefix + resampled + suffix
-        // We'll overlap the resampled segment with prefix and suffix over fadeLen
-        const finalLength = prefixLen + resampledSegment.length + suffixLen;
-        const finalBuffer = new AudioBuffer({
-            numberOfChannels: buffer.numberOfChannels,
-            length: finalLength,
-            sampleRate: sr
-        });
-
-        for (let c = 0; c < buffer.numberOfChannels; c++) {
-            const finalData = finalBuffer.getChannelData(c);
-            const originalData = buffer.getChannelData(c);
-            const resampledData = resampledSegment.getChannelData(c);
-
-            // Current write position in finalData
-            let currentWritePos = 0;
-
-            // Copy Prefix (minus fade region)
-            const prefixCopyLen = Math.max(0, prefixLen - fadeLen);
-            if (prefixCopyLen > 0) {
-                finalData.set(originalData.subarray(0, prefixCopyLen), currentWritePos);
-                currentWritePos += prefixCopyLen;
-            }
-
-            // Crossfade 1: Prefix End -> Resampled Start
-            // This happens if there's a prefix AND a resampled segment
-            if (prefixLen > 0 && resampledData.length > 0) {
-                const actualFade1 = Math.min(fadeLen, prefixLen, resampledData.length);
-                for (let i = 0; i < actualFade1; i++) {
-                    const alpha = i / actualFade1;
-                    const origSample = originalData[prefixLen - actualFade1 + i];
-                    const resampledSample = resampledData[i];
-                    finalData[currentWritePos + i] = origSample * (1 - alpha) + resampledSample * alpha;
-                }
-                currentWritePos += actualFade1;
-            } else if (resampledData.length > 0 && prefixLen === 0) {
-                // If no prefix, just copy the start of resampled segment (up to fadeLen)
-                // This handles the case where the pitched segment starts at the beginning of the file
-                const copyLen = Math.min(fadeLen, resampledData.length);
-                finalData.set(resampledData.subarray(0, copyLen), currentWritePos);
-                currentWritePos += copyLen;
-            }
-
-
-            // Copy body of resampled segment (not involved in crossfades)
-            const resampledBodyStart = Math.min(resampledData.length, Math.max(0, fadeLen)); // Start after potential fade-in
-            const resampledBodyEnd = Math.max(resampledBodyStart, resampledData.length - fadeLen); // End before potential fade-out
-            if (resampledBodyEnd > resampledBodyStart) {
-                finalData.set(resampledData.subarray(resampledBodyStart, resampledBodyEnd), currentWritePos);
-                currentWritePos += (resampledBodyEnd - resampledBodyStart);
-            }
-
-            // Crossfade 2: Resampled End -> Suffix Start
-            // This happens if there's a suffix AND a resampled segment
-            if (suffixLen > 0 && resampledData.length > 0) {
-                const actualFade2 = Math.min(fadeLen, suffixLen, resampledData.length);
-                const resampledFadeOutStartIdx = resampledData.length - actualFade2;
-                for (let i = 0; i < actualFade2; i++) {
-                    const alpha = i / actualFade2;
-                    const resampledSample = resampledData[resampledFadeOutStartIdx + i];
-                    const suffixSample = originalData[suffixStart + i];
-                    finalData[currentWritePos + i] = resampledSample * (1 - alpha) + suffixSample * alpha;
-                }
-                currentWritePos += actualFade2;
-            } else if (resampledData.length > 0 && suffixLen === 0) {
-                // If no suffix, just copy the end of resampled segment (up to fadeLen)
-                // This handles the case where the pitched segment ends at the end of the file
-                const copyLen = Math.min(fadeLen, resampledData.length);
-                finalData.set(resampledData.subarray(resampledData.length - copyLen), currentWritePos);
-                currentWritePos += copyLen;
-            }
-
-            // Copy rest of suffix (minus fade region)
-            const suffixCopyStart = Math.max(0, fadeLen); // Start after potential fade-in
-            if (suffixLen > suffixCopyStart) {
-                finalData.set(originalData.subarray(suffixStart + suffixCopyStart), currentWritePos);
-                currentWritePos += (suffixLen - suffixCopyStart);
-            }
-        }
-
-        return finalBuffer;
-    }
-
     async applyMultiPitchShift(
         buffer: AudioBuffer,
-        regions: { id: string; start: number; end: number; semitones: number }[],
-        crossfadeMs: number = 20
-    ): Promise<{ buffer: AudioBuffer; previewRegions: { id: string; start: number; end: number; semitones: number }[] }> {
-        if (regions.length === 0) return { buffer, previewRegions: [] };
-
-        // Sort regions by start time
-        const sortedRegions = [...regions]
-            .filter(r => r.semitones !== 0) // Only process regions that actually change pitch
-            .sort((a, b) => a.start - b.start);
-
-        if (sortedRegions.length === 0) return { buffer, previewRegions: [] };
-
-        const sr = buffer.sampleRate;
-        const fadeLen = Math.floor((crossfadeMs / 1000) * sr);
-
-        // 1. Extract all segments (original and pitched)
-        const segmentMeta: { buffer: AudioBuffer; regionId?: string; semitones: number }[] = [];
-        let lastBufferEndIdx = 0;
-
-        for (const region of sortedRegions) {
-            const startIdx = Math.floor(region.start * sr);
-            const endIdx = Math.ceil(region.end * sr);
-
-            // Original segment before this region
-            if (startIdx > lastBufferEndIdx) {
-                const len = startIdx - lastBufferEndIdx;
-                const orig = new AudioBuffer({ numberOfChannels: buffer.numberOfChannels, length: len, sampleRate: sr });
-                for (let c = 0; c < buffer.numberOfChannels; c++) {
-                    orig.getChannelData(c).set(buffer.getChannelData(c).subarray(lastBufferEndIdx, startIdx));
-                }
-                segmentMeta.push({ buffer: orig, semitones: 0 });
-            }
-
-            // The Pitched segment
-            const tuneLen = endIdx - startIdx;
-            if (tuneLen > 0) {
-                const tuneSeg = new AudioBuffer({ numberOfChannels: buffer.numberOfChannels, length: tuneLen, sampleRate: sr });
-                for (let c = 0; c < buffer.numberOfChannels; c++) {
-                    tuneSeg.getChannelData(c).set(buffer.getChannelData(c).subarray(startIdx, endIdx));
-                }
-                const pitched = await this.applyPitchShift(tuneSeg, region.semitones);
-                segmentMeta.push({ buffer: pitched, regionId: region.id, semitones: region.semitones });
-            }
-
-            lastBufferEndIdx = endIdx;
-        }
-
-        // Final original segment
-        if (lastBufferEndIdx < buffer.length) {
-            const len = buffer.length - lastBufferEndIdx;
-            const last = new AudioBuffer({ numberOfChannels: buffer.numberOfChannels, length: len, sampleRate: sr });
-            for (let c = 0; c < buffer.numberOfChannels; c++) {
-                last.getChannelData(c).set(buffer.getChannelData(c).subarray(lastBufferEndIdx));
-            }
-            segmentMeta.push({ buffer: last, semitones: 0 });
-        }
-
-        // 2. Concatenate with crossfades
-        const numJoins = segmentMeta.length - 1;
-        const totalRawLen = segmentMeta.reduce((acc, s) => acc + s.buffer.length, 0);
-        const finalLength = Math.max(1, totalRawLen - (numJoins * fadeLen));
-
-        const finalBuffer = new AudioBuffer({
-            numberOfChannels: buffer.numberOfChannels,
-            length: finalLength,
-            sampleRate: sr
-        });
-
-        const previewRegions: { id: string; start: number; end: number; semitones: number }[] = [];
-        let writeOffset = 0;
-
-        for (let i = 0; i < segmentMeta.length; i++) {
-            const seg = segmentMeta[i];
-            const isFirst = i === 0;
-            const segLen = seg.buffer.length;
-
-            // Track where this segment starts and ends in the NEW buffer
-            if (seg.regionId) {
-                const actualStart = isFirst ? 0 : writeOffset - fadeLen;
-                previewRegions.push({
-                    id: seg.regionId,
-                    start: actualStart / sr,
-                    end: (actualStart + segLen) / sr,
-                    semitones: seg.semitones
-                });
-            }
-
-            for (let c = 0; c < buffer.numberOfChannels; c++) {
-                const segData = seg.buffer.getChannelData(c);
-                const finalData = finalBuffer.getChannelData(c);
-
-                if (!isFirst && fadeLen > 0 && writeOffset >= fadeLen) {
-                    const actualFade = Math.min(fadeLen, segLen);
-                    for (let j = 0; j < actualFade; j++) {
-                        const alpha = j / actualFade;
-                        const prevSample = finalData[writeOffset - fadeLen + j];
-                        const currSample = segData[j];
-                        finalData[writeOffset - fadeLen + j] = prevSample * (1 - alpha) + currSample * alpha;
-                    }
-                    if (segLen > actualFade) {
-                        finalData.set(segData.subarray(actualFade), writeOffset - fadeLen + actualFade);
-                    }
-                } else {
-                    finalData.set(segData, writeOffset);
-                }
-            }
-
-            if (!isFirst) {
-                writeOffset += (segLen - fadeLen);
-            } else {
-                writeOffset += segLen;
-            }
-        }
-
-        return { buffer: finalBuffer, previewRegions };
+        regions: readonly PitchPart[],
+        crossfade: number = PITCH_CROSSFADE
+    ): Promise<{ buffer: AudioBuffer; layout: PitchLayout; previewRegions: ReturnType<typeof pitchedParts> }> {
+        const layout = pitchLayout(regions, buffer.length, buffer.sampleRate, crossfade);
+        if (layout.segments.every(s => s.ratio === 1)) return { buffer, layout, previewRegions: [] };
+        const channels = renderPitch(Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c)), layout);
+        const out = new AudioBuffer({ numberOfChannels: buffer.numberOfChannels, length: Math.max(1, layout.frames), sampleRate: buffer.sampleRate });
+        channels.forEach((data, c) => out.getChannelData(c).set(data));
+        return { buffer: out, layout, previewRegions: pitchedParts(layout, buffer.sampleRate) };
     }
 
     // Robust export method: Enforces 48kHz and encodes
