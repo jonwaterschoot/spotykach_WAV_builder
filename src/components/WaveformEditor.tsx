@@ -1290,6 +1290,9 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     // Active Tool (for toolbar UI — only one expanded at a time)
     type ToolId = 'trim' | 'automation' | 'loop' | 'eq' | 'limiter' | 'normalize' | 'cutter' | 'slicer' | 'pitch' | 'denoise' | 'stereo' | 'mangle' | null;
     const [activeTool, setActiveTool] = useState<ToolId>(null);
+    // A tool that closes takes its buttons with it, and the one under the mouse (its X, an Apply
+    // that closes the tool) never gets its mouseleave: without this its hint stays in the status line.
+    useEffect(() => { setHelpText(''); }, [activeTool]);
     const [pendingTool, setPendingTool] = useState<ToolId | undefined>(undefined);
     const [isHistoryExpanded, setIsHistoryExpanded] = useState(() => !isPhoneWidth());
     const isPhone = usePhoneWidth();
