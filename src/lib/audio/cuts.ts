@@ -75,3 +75,16 @@ export function toggleCut(cuts: readonly Span[], slice: Span): Span[] {
         : [{ start: Math.min(slice.start, ...overlapping.map(c => c.start)), end: Math.max(slice.end, ...overlapping.map(c => c.end)) }];
     return [...rest, ...changed].sort((a, b) => a.start - b.start);
 }
+
+/** Adds spans to the cuts, as Find quiet does. A span joins the cuts it overlaps into one; cuts it only touches stay separate. */
+export function addCuts(cuts: readonly Span[], spans: readonly Span[]): Span[] {
+    let result = [...cuts];
+    for (const span of spans) {
+        const overlapping = result.filter(c => c.start < span.end - EPS && c.end > span.start + EPS);
+        result = [
+            ...result.filter(c => !overlapping.includes(c)),
+            { start: Math.min(span.start, ...overlapping.map(c => c.start)), end: Math.max(span.end, ...overlapping.map(c => c.end)) },
+        ];
+    }
+    return result.sort((a, b) => a.start - b.start);
+}

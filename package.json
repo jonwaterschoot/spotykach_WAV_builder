@@ -19,6 +19,7 @@
     "check:loop-tempo": "node scripts/check-loop-tempo.mjs",
     "check:cuts": "node scripts/check-cuts.mjs",
     "check:pitch": "node scripts/check-pitch.mjs",
+    "check:quiet": "node scripts/check-quiet.mjs",
     "check:normalize": "node scripts/check-normalize.mjs",
     "check:denoise": "node scripts/check-denoise.mjs",
     "check:loop-parts": "node scripts/check-loop-parts.mjs",

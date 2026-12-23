@@ -2,11 +2,12 @@ import type React from 'react';
 import { useEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react';
 import WaveSurfer from 'wavesurfer.js';
 import RegionsPlugin from 'wavesurfer.js/dist/plugins/regions.esm.js';
-import { Play, Pause, RotateCcw, Undo2, Redo2, Check, ZoomIn, ZoomOut, ArrowLeftRight, Scissors, Save, Repeat, BarChart2, Eye, Flag, Lock, Unlock, Magnet, Download, Copy, Trash2, X, XCircle, Activity, PlusCircle, Sliders, RefreshCw, Maximize2, Minimize2, Music, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Keyboard, Dices, Mic, Sparkles, History as HistoryIcon } from 'lucide-react';
+import { Play, Pause, RotateCcw, Undo2, Redo2, Check, ZoomIn, ZoomOut, ArrowLeftRight, Scissors, Save, Repeat, BarChart2, Eye, Flag, Lock, Unlock, Magnet, Download, Copy, Trash2, X, XCircle, Activity, PlusCircle, Sliders, RefreshCw, Maximize2, Minimize2, Music, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Keyboard, Dices, Mic, Sparkles, VolumeX, History as HistoryIcon } from 'lucide-react';
 import { Rnd } from 'react-rnd';
 import { audioProcessor } from '../lib/audio/audioProcessor';
 import { encodeWAV } from '../lib/audio/wavEncoder';
-import { cutLayout, cutSlicePoints, type Span } from '../lib/audio/cuts';
+import { addCuts, cutLayout, cutSlicePoints, type Span } from '../lib/audio/cuts';
+import { noiseFloor, quietParts, soundStarts, QUIET_AFTER, QUIET_BEFORE, QUIET_LEVEL, QUIET_SHORTEST } from '../lib/audio/quiet';
 import { pitchName, pitchSlicePoints } from '../lib/audio/pitchParts';
 import { mixParts } from '../lib/audio/normalizeParts';
 import { DENOISE_AMOUNT, DENOISE_THRESHOLD, markedSeconds, MIN_NOISE_SECONDS, removedPart, type DenoiseMode, type DenoiseSettings } from '../lib/audio/denoise';
@@ -674,6 +675,20 @@ const FloatingPanel = ({ phone, width, height, position, onMove, zIndex, childre
     </Rnd>
 );
 
+/** Level and Shortest, for Find quiet in the Cutter and Detect with Sounds in the Slicer. */
+const QuietSettings = ({ level, shortest, onLevel, onShortest, setHelpText }: {
+    level: number, shortest: number, onLevel: (v: number) => void, onShortest: (v: number) => void, setHelpText: (text: string) => void,
+}) => (
+    <>
+        <div className="text-[9px] uppercase font-bold text-gray-600 ml-1">Level</div>
+        <ScrubNumber value={level} min={QUIET_LEVEL.min} max={QUIET_LEVEL.max} unit="dB" width="w-16" ariaLabel="Quiet level, dBFS"
+            onChange={onLevel} onHover={(on) => setHelpText(on ? "Quieter than this is quiet. Set it a few dB over the noise floor" : "")} />
+        <div className="text-[9px] uppercase font-bold text-gray-600 ml-1">Shortest</div>
+        <ScrubNumber value={shortest} min={QUIET_SHORTEST.min} max={QUIET_SHORTEST.max} step={0.05} unit="s" width="w-16" ariaLabel="Shortest quiet part, seconds"
+            onChange={onShortest} onHover={(on) => setHelpText(on ? "Shortest quiet part that counts, in seconds" : "")} />
+    </>
+);
+
 // Custom BPM Input Component
 const BpmInput = ({ value, onChange }: { value: number | null, onChange: (val: number | null) => void }) => {
     const [isDragging, setIsDragging] = useState(false);
@@ -1260,8 +1275,11 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     };
     const [snapToSlices, setSnapToSlices] = useState(false);
     const [customSliceCount, setCustomSliceCount] = useState<number>(32);
-    const [detectLevel, setDetectLevel] = useState<CueLevel>('auto');
+    const [detectLevel, setDetectLevel] = useState<CueLevel | 'sounds'>('auto');
     const [detectMaxSlices, setDetectMaxSlices] = useState<number>(32);
+    // Find quiet in the Cutter and Detect with Sounds in the Slicer share these.
+    const [quietLevel, setQuietLevel] = useState(QUIET_LEVEL.start);
+    const [quietShortest, setQuietShortest] = useState(QUIET_SHORTEST.start);
     const [keyboardLayout, setKeyboardLayout] = useState<'QWERTY' | 'AZERTY'>('QWERTY');
     const [showKeyboardMapModal, setShowKeyboardMapModal] = useState(false);
     const [hoveredMarkerIdx, setHoveredMarkerIdx] = useState<number | null>(null);
@@ -3295,6 +3313,38 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         : Math.abs(editorDuration - originalBuffer.duration) < 0.005 ? slicePoints
         : isPreviewingCut ? slicePointsAfterCut(cutRegions, cutCrossfade) : [];
 
+    const showsQuiet = activeTool === 'cutter' || (activeTool === 'slicer' && detectLevel === 'sounds');
+    const floorDb = useMemo(() => !originalBuffer || !showsQuiet ? null
+        : noiseFloor(Array.from({ length: originalBuffer.numberOfChannels }, (_, c) => originalBuffer.getChannelData(c)), originalBuffer.sampleRate),
+    [originalBuffer, showsQuiet]);
+    const floorText = floorDb === null ? '' : floorDb <= -120 ? 'Floor: silent' : `Floor: ${Math.round(floorDb)} dBFS`;
+
+    /** Cuts the quiet parts, joined to the cuts there. A crossfade longer than the margins widens them, so no hit fades in. */
+    const handleFindQuiet = () => {
+        if (!originalBuffer) return;
+        const sr = originalBuffer.sampleRate;
+        const found = quietParts(Array.from({ length: originalBuffer.numberOfChannels }, (_, c) => originalBuffer.getChannelData(c)), sr, quietLevel, quietShortest,
+            { before: Math.max(QUIET_BEFORE, cutCrossfade), after: Math.max(QUIET_AFTER, cutCrossfade) });
+        if (found.length === 1 && found[0].start === 0 && found[0].end * sr >= originalBuffer.length) {
+            showToast(`Nothing is over ${quietLevel} dBFS. Lower Level`, 'warning');
+            return;
+        }
+        if (!found.length) {
+            showToast(`No part stays under ${quietLevel} dBFS for ${quietShortest} s`, 'warning');
+            return;
+        }
+        const joined = addCuts(cutRegions, found);
+        const before = [...cutRegions].sort((a, b) => a.start - b.start);
+        if (joined.length === before.length && joined.every((cut, i) => cut.start === before[i].start && cut.end === before[i].end)) {
+            showToast('The quiet parts are cut already', 'warning');
+            return;
+        }
+        editTool('cutRegions', joined.map(cut => cutRegions.find(r => r.start === cut.start && r.end === cut.end)
+            ?? { ...cut, id: `cut-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, selected: false }));
+        const removed = found.reduce((sum, s) => sum + s.end - s.start, 0);
+        showToast(`Found ${found.length} quiet part${found.length === 1 ? '' : 's'}, ${removed.toFixed(2)} s`, 'success');
+    };
+
     const cutsEverything = () => {
         if (!originalBuffer || cutLayout(cutRegions, originalBuffer.length, originalBuffer.sampleRate, 0).keeps.length > 0) return false;
         showToast("The cuts cover the whole file. Keep at least one part", "error");
@@ -3367,8 +3417,11 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         editTool('slicePoints', points);
     };
 
-    /** Slices at the hits, as the mangler places transient cues: at most `maxSlices`, the weakest hits dropped first. */
-    const handleDetectSlices = (level: CueLevel, maxSlices: number) => {
+    /**
+     * Slices at the hits, as the mangler places transient cues: at most `maxSlices`, the weakest hits dropped first.
+     * With Sounds, where each sound starts after a quiet part, rounded down to the millisecond so no attack falls in the slice before.
+     */
+    const handleDetectSlices = (level: CueLevel | 'sounds', maxSlices: number) => {
         if (!originalBuffer || isSlicerLocked) return;
         setIsProcessing(true);
         // Let the button state paint before the (synchronous) detection runs.
@@ -3376,11 +3429,13 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             try {
                 const left = originalBuffer.getChannelData(0);
                 const right = originalBuffer.numberOfChannels > 1 ? originalBuffer.getChannelData(1) : left;
-                const cues = transientCues([left, right], originalBuffer.sampleRate, level, maxSlices);
-                const points = cues.slice(1).map(f => +(f / originalBuffer.sampleRate).toFixed(3));
+                const sr = originalBuffer.sampleRate;
+                const points = level === 'sounds'
+                    ? soundStarts([left, right], sr, quietLevel, quietShortest, maxSlices).map(t => Math.floor(t * 1000 + 1e-6) / 1000).filter(t => t > 0)
+                    : transientCues([left, right], sr, level, maxSlices).slice(1).map(f => +(f / sr).toFixed(3));
                 editTool('slicePoints', points);
                 setActiveSliceIdx(0);
-                if (points.length === 0) showToast("No clear hits found", "warning");
+                if (points.length === 0) showToast(level === 'sounds' ? `No quiet part of ${quietShortest} s under ${quietLevel} dBFS between two sounds` : "No clear hits found", "warning");
                 else showToast(`Detected ${points.length + 1} slices`, "success");
             } catch (e) {
                 console.error(e);
@@ -6006,6 +6061,20 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                     onMouseLeave={() => setHelpText("")}
                                                 ><RotateCcw size={12} /> Reset Tool</button>
                                             </div>
+
+                                            <div className="flex items-center gap-2 phone:flex-wrap bg-black/40 p-1.5 rounded-lg border border-gray-800">
+                                                <QuietSettings level={quietLevel} shortest={quietShortest} onLevel={setQuietLevel} onShortest={setQuietShortest} setHelpText={setHelpText} />
+                                                <button
+                                                    onClick={handleFindQuiet}
+                                                    disabled={!originalBuffer || isPreviewingCut}
+                                                    className="flex items-center gap-1.5 px-2 py-1.5 rounded text-[10px] font-bold uppercase transition-colors bg-gray-800 hover:bg-amber-500 text-amber-400 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"
+                                                    onMouseEnter={() => setHelpText(`Cut every part under ${quietLevel} dBFS for ${quietShortest} s or more. ${Math.round(Math.max(QUIET_BEFORE, cutCrossfade) * 1000)} ms before each sound and ${Math.round(Math.max(QUIET_AFTER, cutCrossfade) * 1000)} ms after it stay.`)}
+                                                    onMouseLeave={() => setHelpText("")}
+                                                >
+                                                    <VolumeX size={12} /> Find quiet
+                                                </button>
+                                                {floorText && <div className="text-[9px] text-gray-500 leading-tight">{floorText}</div>}
+                                            </div>
                                         </div>
                                     )}
 
@@ -6211,31 +6280,34 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                                     <div className="h-6 w-px bg-gray-800 mx-2 phone:hidden"></div>
 
                                                     <div className="flex items-center gap-1">
-                                                        <div className="text-[9px] uppercase font-bold text-gray-600 mr-2">Detect hits:</div>
+                                                        <div className="text-[9px] uppercase font-bold text-gray-600 mr-2">Detect:</div>
                                                         <select
                                                             value={detectLevel}
-                                                            onChange={(e) => setDetectLevel(e.target.value as CueLevel)}
+                                                            onChange={(e) => setDetectLevel(e.target.value as CueLevel | 'sounds')}
                                                             className="bg-gray-900 border border-gray-700 text-red-400 text-[10px] font-bold py-1 px-1 rounded focus:outline-none focus:border-red-500"
-                                                            onMouseEnter={() => setHelpText(detectLevel === 'auto' ? 'Normal, eased off until it fits the max' : CUE_LEVELS.find(l => l.value === detectLevel)?.hint || '')}
+                                                            onMouseEnter={() => setHelpText(detectLevel === 'sounds' ? 'A marker where each sound starts after a quiet part' : detectLevel === 'auto' ? 'Normal, eased off until it fits the max' : CUE_LEVELS.find(l => l.value === detectLevel)?.hint || '')}
                                                             onMouseLeave={() => setHelpText("")}
                                                         >
-                                                            {CUE_LEVELS.map(l => <option key={l.value} value={l.value}>{l.label}</option>)}
+                                                            {CUE_LEVELS.map(l => <option key={l.value} value={l.value}>Hits: {l.label}</option>)}
+                                                            <option value="sounds">Sounds</option>
                                                         </select>
+                                                        {detectLevel === 'sounds' && <QuietSettings level={quietLevel} shortest={quietShortest} onLevel={setQuietLevel} onShortest={setQuietShortest} setHelpText={setHelpText} />}
                                                         <div className="text-[9px] uppercase font-bold text-gray-600 ml-1">Max</div>
                                                         <ScrubNumber
                                                             value={detectMaxSlices} min={2} max={MAX_SLICES} width="w-16"
                                                             onChange={setDetectMaxSlices} ariaLabel="Most slices"
-                                                            onHover={(on) => setHelpText(on ? "Most slices to keep: over this, the weakest hits are dropped" : "")}
+                                                            onHover={(on) => setHelpText(on ? `Most slices to keep: over this, ${detectLevel === 'sounds' ? 'the sounds after the shortest quiet parts' : 'the weakest hits'} are dropped` : "")}
                                                         />
                                                         <button
                                                             onClick={() => handleDetectSlices(detectLevel, detectMaxSlices)}
                                                             disabled={!originalBuffer || isSlicerLocked || isProcessing}
                                                             className="px-2 py-1 rounded text-[10px] font-bold bg-gray-800 hover:bg-red-600 text-red-400 hover:text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                                                            onMouseEnter={() => setHelpText(`Slice at the hits, up to ${detectMaxSlices} slices (replaces current markers)`)}
+                                                            onMouseEnter={() => setHelpText(`${detectLevel === 'sounds' ? 'Slice where each sound starts after a quiet part' : 'Slice at the hits'}, up to ${detectMaxSlices} slices (replaces current markers)`)}
                                                             onMouseLeave={() => setHelpText("")}
                                                         >
                                                             Detect
                                                         </button>
+                                                        {detectLevel === 'sounds' && floorText && <div className="text-[9px] text-gray-500 leading-tight ml-1">{floorText}</div>}
                                                     </div>
 
                                                     <div className="h-6 w-px bg-gray-800 mx-2 phone:hidden"></div>
