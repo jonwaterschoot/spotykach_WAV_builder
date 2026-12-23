@@ -11,13 +11,16 @@ export const COLOR_MAP: Record<TapeColor, string> = {
     Yellow: 'bg-synthux-yellow',
 };
 
+/** What made a version, as tags. `normalized` tells Normalize it ran already. */
+export type ProcessingTag = 'normalized' | 'trimmed' | 'looped' | 'eq' | 'limited' | 'cut' | 'sliced' | 'denoised' | 'pitched';
+
 export interface AudioVersion {
     id: string; // uuid
     timestamp: number;
     description: string; // "Original", "Trimmed", "Faded", etc.
     blob: Blob | null; // Changed to allow null if file is missing/unreadable
     duration: number;
-    processing?: ('normalized' | 'trimmed' | 'looped' | 'eq' | 'limited' | 'cut' | 'sliced' | 'denoised')[];
+    processing?: ProcessingTag[];
     blobRef?: string; // Optional path reference used during load/save
     hash?: string; // SHA-256 content hash for duplicate detection
     /**

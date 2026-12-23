@@ -7,7 +7,7 @@ import { SlotGrid } from './components/SlotGrid';
 import { AllViewGrid } from './components/AllViewGrid';
 import { GlobalPlayerBar } from './components/GlobalPlayerBar';
 import { FileBrowser } from './components/FileBrowser';
-import type { AppState, TapeColor, FileRecord, AudioVersion, ExportOptions } from './types';
+import type { AppState, TapeColor, FileRecord, AudioVersion, ExportOptions, ProcessingTag } from './types';
 import { DEFAULT_PROJECT_CONFIG, TAPE_COLORS } from './types';
 import { getInitialState } from './utils/initialState';
 import { audioEngine } from './lib/audio/audioEngine';
@@ -2644,7 +2644,7 @@ function App({ onExitToHub }: AppProps) {
     });
   };
   // Save File Version Handler (Bakes changes into existing file record)
-  const handleSaveFile = (newBlob: Blob, duration: number, description?: string, isDirty: boolean = true, processing: ('normalized' | 'trimmed' | 'looped' | 'eq' | 'limited' | 'cut' | 'sliced' | 'denoised')[] = []) => {
+  const handleSaveFile = (newBlob: Blob, duration: number, description?: string, isDirty: boolean = true, processing: ProcessingTag[] = []) => {
     if (!activeFileId) return;
 
     if (!isDirty) {
@@ -2679,7 +2679,7 @@ function App({ onExitToHub }: AppProps) {
   };
 
   // Save as Unique Handler (Creates a new file record and assigns it to the slot)
-  const handleSaveUnique = (newBlob: Blob, duration: number, processing: ('normalized' | 'trimmed' | 'looped' | 'eq' | 'limited' | 'cut' | 'sliced' | 'denoised')[] = [], createdId: string) => {
+  const handleSaveUnique = (newBlob: Blob, duration: number, processing: ProcessingTag[] = [], createdId: string) => {
     if (!activeSlotId || !activeFile) return;
 
     // 1. Generate IDs

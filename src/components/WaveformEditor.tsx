@@ -7,6 +7,7 @@ import { Rnd } from 'react-rnd';
 import { audioProcessor } from '../lib/audio/audioProcessor';
 import { encodeWAV } from '../lib/audio/wavEncoder';
 import { cutLayout, cutSlicePoints, type Span } from '../lib/audio/cuts';
+import { pitchSlicePoints } from '../lib/audio/pitchParts';
 import { DENOISE_AMOUNT, DENOISE_THRESHOLD, markedSeconds, MIN_NOISE_SECONDS, removedPart, type DenoiseMode, type DenoiseSettings } from '../lib/audio/denoise';
 import { denoiseBuffer } from '../lib/audio/denoiseClient';
 import { arrived, newHistory, newTrail, stepsBack, stepsForward, type Step } from '../utils/history';
@@ -745,7 +746,7 @@ const BpmInput = ({ value, onChange }: { value: number | null, onChange: (val: n
     );
 };
 
-import type { AudioVersion, TapeColor, WavMetadata } from '../types';
+import type { AudioVersion, ProcessingTag, TapeColor, WavMetadata } from '../types';
 
 export interface EditorSlot {
     /** The grid slot this file sits in. Absent when the editor is opened on a loose file. */
@@ -868,7 +869,7 @@ interface WaveformEditorProps {
     versions: AudioVersion[];
     activeVersionId: string;
     onClose: () => void;
-    onSave: (blob: Blob, duration: number, description: string, isDirty: boolean, processing?: ('normalized' | 'trimmed' | 'looped' | 'eq' | 'limited' | 'cut' | 'sliced' | 'denoised')[]) => void;
+    onSave: (blob: Blob, duration: number, description: string, isDirty: boolean, processing?: ProcessingTag[]) => void;
     /** Absent without a project: there is no unused pool to copy into. */
     onSaveAsCopy?: (blob: Blob, duration: number, createdId: string) => void;
     onDeleteVersion?: (versionId: string) => void;
@@ -1217,7 +1218,8 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     // Pitch State
     const [pitchSemitones, setPitchSemitones] = useState(0);
     const [detectedPitch, setDetectedPitch] = useState<number | null>(null);
-    const [previewPitchRegions, setPreviewPitchRegions] = useState<PitchRegion[]>([]);
+    /** The parts and markers of the Pitch preview on the wave, as they are in it. The slider can move on meanwhile. */
+    const [pitchPreview, setPitchPreview] = useState<{ regions: PitchRegion[]; slicePoints: number[] } | null>(null);
     const [previewDuration, setPreviewDuration] = useState<number | null>(null);
     const lastSelectedPitchId = useRef<string | null>(null);
     const prevPitchRegionsRef = useRef<PitchRegion[]>([]);
@@ -1406,7 +1408,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         setNormalizePreviewKey(null);
         setIsPreviewingCut(false);
         setIsPreviewingLoop(false);
-        setPreviewPitchRegions([]);
+        setPitchPreview(null);
         setPreviewDuration(null);
         setPreviewLoaded(false);
         previewLoopBufferRef.current = null;
@@ -1651,7 +1653,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     useEffect(() => {
         setFadeIn(0);
         setFadeOut(0);
-        setPreviewPitchRegions([]);
+        setPitchPreview(null);
         setIsPreviewing(false);
         setPreviewDuration(null);
         // New audio: its tempo is found again (from its tempo tag or name) on the next visit.
@@ -3252,8 +3254,10 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
     const slicePointsAfterCut = (cuts: Span[], crossfade: number) => !originalBuffer ? [] :
         cutSlicePoints(slicePoints, cutLayout(cuts, originalBuffer.length, originalBuffer.sampleRate, crossfade), originalBuffer.sampleRate);
 
-    /** Previews can be shorter than the file: the cut's markers move with it, the others are left out. */
-    const shownSlicePoints = !originalBuffer || activeTool === 'slicer' || Math.abs(editorDuration - originalBuffer.duration) < 0.005 ? slicePoints
+    /** Previews can change the length: the Cutter's and Pitch's markers move with the audio, the others are left out. */
+    const shownSlicePoints = !originalBuffer || activeTool === 'slicer' ? slicePoints
+        : isPreviewing && activeTool === 'pitch' && pitchPreview ? pitchPreview.slicePoints
+        : Math.abs(editorDuration - originalBuffer.duration) < 0.005 ? slicePoints
         : isPreviewingCut ? slicePointsAfterCut(cutRegions, cutCrossfade) : [];
 
     const cutsEverything = () => {
@@ -3642,7 +3646,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
         if (!originalBuffer || !wavesurfer.current) return;
         setIsProcessing(true);
         try {
-            const { buffer: processed, previewRegions } = await audioProcessor.applyMultiPitchShift(originalBuffer, pitchRegions);
+            const { buffer: processed, layout, previewRegions } = await audioProcessor.applyMultiPitchShift(originalBuffer, pitchRegions);
             const blob = await audioProcessor.toWav(processed);
             if (wavesurfer.current) {
                 if (previewingVersionId) {
@@ -3653,7 +3657,10 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                 await loadPreviewBlob(blob);
                 wavesurfer.current.play();
             }
-            setPreviewPitchRegions(previewRegions.map(r => ({ ...r, selected: false })));
+            setPitchPreview({
+                regions: previewRegions.map(r => ({ ...r, selected: false })),
+                slicePoints: pitchSlicePoints(slicePoints, layout, originalBuffer.sampleRate),
+            });
             setPreviewDuration(processed.duration);
             setIsPreviewing(true);
             showToast("Previewing Pitch...", "success");
@@ -3670,19 +3677,20 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
 
         setIsProcessing(true);
         try {
-            const { buffer: processed } = await audioProcessor.applyMultiPitchShift(originalBuffer, pitchRegions);
+            const { buffer: processed, layout } = await audioProcessor.applyMultiPitchShift(originalBuffer, pitchRegions);
 
             const newId = uuidv4();
-            const meta = { ...(metadata || {}), slicePoints, tempo: tempo || undefined, id: newId, processing: ['normalized'] };
+            const processing: ['pitched'] = ['pitched'];
+            const meta = { ...(metadata || {}), slicePoints: pitchSlicePoints(slicePoints, layout, originalBuffer.sampleRate), tempo: tempo || undefined, id: newId, processing };
             const newBlob = encodeWAV(processed, meta);
 
             const numRegions = pitchRegions.filter(r => r.semitones !== 0).length;
-            onSave(newBlob, processed.duration, `Pitch Tuning (${numRegions} regions)`, true, ['normalized']);
+            onSave(newBlob, processed.duration, `Pitch Tuning (${numRegions} regions)`, true, processing);
 
             setPitchSemitones(0);
             setDetectedPitch(null);
             setTool('pitchRegions', NONE);
-            setPreviewPitchRegions([]);
+            setPitchPreview(null);
             setPreviewDuration(null);
             setIsPreviewing(false);
             setActiveTool(null);
@@ -3704,7 +3712,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
             setIsPlaying(false);
             await loadSourceBlob(blob);
             setIsPreviewing(false);
-            setPreviewPitchRegions([]);
+            setPitchPreview(null);
             setPreviewDuration(null);
             showToast("Preview Cancelled", "success");
         } else {
@@ -6685,7 +6693,7 @@ export const WaveformEditor = ({ slot, versions, activeVersionId, tapeColor, onC
                                             active={activeTool === 'pitch'}
                                             currentPitch={pitchSemitones}
                                             isPreviewing={isPreviewing && activeTool === 'pitch'}
-                                            previewRegions={previewPitchRegions}
+                                            previewRegions={pitchPreview?.regions}
                                         />
 
                                         {/* Limiter Overlay (New) */}
