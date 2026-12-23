@@ -1,0 +1,119 @@
+# Pick slices in Pitch and Denoise, and cutting out the quiet parts
+
+Dec 23, 2026 · Jon
+
+## Goal
+
+Two items from the roadmap, and a third from the answers to them:
+
+- **Pitch on slices:** *Pick slices* in Pitch, and each picked slice gets its own semitones. A slice gets shorter going up and longer going down, as on tape, and the markers move with the audio.
+- **Denoise on slices:** *Pick slices* in Denoise, and only the picked slices are cleaned. The audio round them stays as it was.
+- **The quiet parts:** find the stretches where only silence or noise plays, and mark them as cuts in the Cutter, to delete them.
+
+## Decided (Dec 23, 2026)
+
+- **Pitch stays varispeed.** The length changes and the markers follow. A shift that keeps the timing goes to the roadmap's Ideas.
+- **Each picked slice has its own pitch,** set with the slider while it is selected, as a drawn part is now.
+- **Denoise changes only the picked slices.** It learns the noise as it does now.
+- **The quiet parts are found to delete them,** not to denoise them.
+- **The Pitch joins fade in before each part,** so the hit on its marker stays and no join shortens the file.
+- **The Slicer gets Slice at sounds,** from the same function as *Find quiet*.
+- **Find quiet is in the Cutter only,** where the cuts are. Not in Denoise.
+
+## What exists
+
+| What | Where | For |
+|---|---|---|
+| Pitch parts on the wave | [PitchOverlay.tsx](../src/components/PitchOverlay.tsx) | Double-click adds a part, a drag moves it or its edges, and each part has its own semitones. It learns *Pick slices*. |
+| The shift | `applyPitchShift` and `applyMultiPitchShift` in [audioProcessor.ts](../src/lib/audio/audioProcessor.ts) | Varispeed in an OfflineAudioContext, part by part, joined with 20 ms crossfades. The joins move to a layout, as the Cutter's did. |
+| Cuts and their markers | [cuts.ts](../src/lib/audio/cuts.ts), [check-cuts.mjs](../scripts/check-cuts.mjs) | `cutAndMerge` and `cutSlicePoints` share one layout, so the audio and the markers can't disagree. Pitch gets the same. |
+| *Pick slices* | [CutterOverlay.tsx](../src/components/CutterOverlay.tsx) | A click picks a whole slice, in the Cutter, Normalize and EQ. Denoise's picked slices get a fifth look. |
+| Parts mixed into the file | `mixParts` in [normalizeParts.ts](../src/lib/audio/normalizeParts.ts) | EQ on parts uses it, and Denoise on slices will. |
+| Loop over the parts | [loopPlayer.ts](../src/lib/audio/loopPlayer.ts) | Normalize and EQ. Denoise's picked slices loop the same way. |
+| Cuts as tool edits | `cutRegions` in [toolEdits.ts](../src/utils/toolEdits.ts) | The quiet parts become cuts: Preview, the crossfade, Apply, undo and the markers work as for drawn ones. |
+
+## Pitch on slices
+
+- **The panel** gets *Pick slices*, in a sliced file only, as in the Cutter. With it on, a click on a slice adds it as a part at the slider's value and selects it, as a double-click does now. A click on a picked slice selects it, and the slider shows and sets its semitones. Shift+click selects more than one, and the slider sets them all. Delete removes the selected ones.
+- **The markers follow,** in the preview and after Apply. A marker after a shifted part moves by what that part gained or lost. A marker inside a shifted part moves with the audio: an octave up, a marker halfway through the part stays halfway, now half as far from the part's start. That answers the roadmap's question about a part with several slices in it.
+- **The joins.** Now two parts overlap by 20 ms at each join. Every join takes 20 ms off the file, and the hit at the start of a slice fades in over those 20 ms. Instead each part keeps its own length, and the fade sits in the 20 ms before a part starts: there the part fades in from the audio just before its start, shifted as the part is, and the part before fades out. From the marker on the slice plays at full level, so its hit stays. The file's length changes only by what the pitch changes. A part at the very start of the file has nothing before it, and starts without a fade.
+- **Apply** names the version "Pitch (+3 st on 2 parts, −2 st on 1)".
+- **Two bugs in Apply, found in the code:**
+  - It keeps the markers where they were, so after Apply they sit on other audio. The markers that follow fix it.
+  - It tags the version `normalized`, so Normalize then says "Normalization has already been applied". Pitch gets a tag of its own, `pitched`.
+- **Overlapping parts:** a double-click can add a part inside another, and the audio they share then plays twice. In the layout a part starts where the one before it ends.
+- `applyPitchShiftToRange` is called by nothing, and goes.
+
+## Denoise on slices
+
+- **The panel** gets *Pick slices*, in a sliced file only. With it on, a click picks a slice or takes it out again, as in the Cutter. The picked slices get a new look, CLEAN in Denoise's cyan, so they don't read as noise parts.
+- **With picked slices,** Denoise changes only them, mixed in by `mixParts` with a 20 ms fade inside each end, as EQ on parts does. With none, the whole file, as now.
+- **The noise is learned as now:** Auto from the whole file, From noise from the noise parts. In From noise both are on the wave: with *Pick slices* on a click picks a slice, and with it off a double-click marks noise.
+- **Hear removed** plays what is taken out of the picked slices. **Hear original** works as now, since the length doesn't change.
+- **Loop** loops the picked slices, as in Normalize and EQ, also outside a preview. The noise parts don't loop: they are where Denoise listens.
+- **Apply** names the version "Denoised (…) on 3 slices". The picked slices stay after Apply, as the noise parts do, for a second pass.
+- **Undo** covers the picked slices, named in History as Normalize's parts are.
+
+## The quiet parts
+
+- **In the Cutter,** a *Find quiet* button with two settings: Level (−50 dBFS to start, −80 to −20) and Shortest (0.2 s to start). It adds a cut over every stretch that stays under the level for at least that long. Cuts already there stay, and a found cut that overlaps one joins it.
+- **Margins:** a cut ends 10 ms before the next sound starts, and starts 50 ms after the sound before it ends, so hits and tails stay. Quiet at the start and the end of the file is cut too.
+- **A noisy take:** the noise has to be under the level. The hint names the file's noise floor, from its quietest 10 %, so Level can go just over it.
+- **Then as any cut:** Preview, the crossfade, Apply, and markers that follow. Ctrl+Z takes back a whole *Find quiet* in one step.
+- **One function finds them,** `quietParts(channels, sampleRate, levelDb, shortest)` in a new `quiet.ts`, with its own check, so the Slicer can use it too.
+
+## Slice at sounds
+
+- **In the Slicer's Detect row,** a Sounds choice next to the hit levels: a marker where each sound starts after a quiet part, at most Max slices. It replaces the markers, as Detect does now.
+- **With Sounds chosen,** Level and Shortest show in the row. They are the same two settings as in the Cutter's *Find quiet*, so a Level set for a noisy take holds in both.
+- **The marker sits where the sound starts,** not 10 ms before it as a cut's edge does.
+- **Together with the Cutter:** a take of separate hits with gaps between them gets one slice per hit. *Find quiet* then takes out the gaps, and a marker stays at each join, as the Cutter keeps them now.
+
+## Steps
+
+One branch each, stacked on the one before. Each step adds its click-test list to the roadmap, and the changelog entry comes with the release.
+
+1. **The pitch layout** (`feat/pitch-layout`)
+   - [ ] `pitchLayout` and `pitchSlicePoints` in a new `pitchParts.ts`. `applyMultiPitchShift` builds the audio from the layout.
+   - [ ] `check:pitch`, run by `npm run check:pitch`:
+     - The length is the sum of the parts' new lengths.
+     - A marker at a part's start lands on the part's first frame, and one inside a part scales with it.
+     - Overlapping parts, a part at 0 and a part at the end.
+     - No step at the joins larger than the signal's own, on a sine.
+   - [ ] The markers follow in the preview and after Apply. The `pitched` tag, and `applyPitchShiftToRange` gone.
+   - Click-test:
+     - A sliced drum loop, one drawn part over two slices at +12: Preview, and the marker inside it stays on its hit. Apply: the markers sit on their hits.
+     - The hit at the start of a shifted part keeps its attack.
+     - After a Pitch Apply, Normalize no longer says "Normalization has already been applied".
+2. **Pick slices in Pitch** (`feat/pitch-slices`)
+   - [ ] *Pick slices* in the panel and in `PitchOverlay`, Shift+click, and the slider on all selected parts.
+   - [ ] Apply's name, and the README's Pitch line.
+   - Click-test:
+     - Three slices picked at +5, then one of them set to −3: Preview plays each at its own pitch.
+     - Shift+click two parts and move the slider: both change.
+     - Ctrl+Z takes back a pick, and History names it.
+3. **Denoise on slices** (`feat/denoise-slices`)
+   - [ ] The `clean` look, `denoiseRegions` in `ToolEdits` with its names in History, and the panel's *Pick slices*.
+   - [ ] `mixParts` in Preview, Hear removed and Apply. Loop over the picked slices. Apply's name.
+   - [ ] The README's Denoise line.
+   - Click-test:
+     - A hissy loop, two slices picked: Preview, and the hiss goes only in them. Hear original switches it.
+     - Hear removed plays only the picked slices' noise.
+     - From noise with picked slices and noise parts on the wave: both work, and Loop loops the picked slices.
+     - Apply: "Denoised (…) on 2 slices", and the picked slices are there for a second pass.
+4. **Find quiet and Slice at sounds** (`feat/find-quiet`)
+   - [ ] `quietParts` in `quiet.ts`, and `check:quiet`: the margins, Shortest, quiet at both ends, stereo with sound in one channel only, and where Slice at sounds puts its markers.
+   - [ ] *Find quiet* in the Cutter, its two settings and the noise floor in the hint.
+   - [ ] Sounds in the Slicer's Detect row, with the same two settings.
+   - [ ] The README's Cutter and Slicer lines.
+   - Click-test:
+     - A take of four hits with silence between them: *Find quiet* marks the three gaps and both ends. Apply: the hits play one after the other.
+     - A noisy take: Level just over the noise floor finds the gaps, and under it finds none.
+     - Ctrl+Z takes back the whole Find.
+     - The same take in the Slicer, Detect with Sounds: four slices, each marker on a hit. Then *Find quiet* and Apply in the Cutter: four slices, one marker at each join.
+     - Level changed in the Cutter shows the same in the Slicer.
+
+## Later
+
+- **A shift that keeps the timing,** next to varispeed, so a shifted slice keeps its length. Candidates: Signalsmith Stretch (MIT, with a WebAssembly build) and SoundTouch (LGPL). In the roadmap's Ideas.
+- **Find noise in From noise:** the same function marks the noise parts for Denoise to learn from.
